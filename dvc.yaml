@@ -42,6 +42,7 @@ stages:
           - data.target_sr
     outs:
       - data/processed/sep28k_augmented
+      - data/interim/sep28k_augmented_manifest.csv
     metrics:
       - reports/augment_stats.json:
           cache: false
