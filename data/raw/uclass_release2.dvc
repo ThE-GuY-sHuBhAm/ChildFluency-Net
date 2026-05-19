@@ -1,0 +1,6 @@
+outs:
+- md5: 021c9dc28719db5d095e34e070f07a91.dir
+  size: 1976686204
+  nfiles: 151
+  hash: md5
+  path: uclass_release2

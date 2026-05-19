@@ -1,0 +1,120 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# PyInstaller
+#  Usually these files are written by a python script from a template
+#  before PyInstaller builds the exe, so as to inject date/other infos into it.
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+
+# Translations
+*.mo
+*.pot
+
+# Django stuff:
+*.log
+
+# Sphinx documentation
+docs/_build/
+
+# PyBuilder
+target/
+
+# DotEnv configuration
+.env
+
+# Database
+*.db
+*.rdb
+
+# Pycharm
+.idea
+
+# VS Code
+.vscode/
+
+# Spyder
+.spyproject/
+
+# Jupyter NB Checkpoints
+.ipynb_checkpoints/
+
+# Virtual environment
+venv/
+
+# Data — raw and processed handled by DVC
+/data/raw/uclass_release1/
+/data/raw/uclass_release2/
+/data/raw/clips/
+/data/raw/metadata/
+/data/processed/
+/data/external/
+
+# data/interim: ignore large files but KEEP manifest CSVs in git
+# (manifests are small, important, and useful to track)
+/data/interim/uclass_segments.csv
+/data/interim/stage1_train.csv
+/data/interim/stage2_train.csv
+
+# Keep .dvc pointer files and manifest CSVs trackable
+!*.dvc
+!.gitignore
+!data/interim/uclass_manifest.csv
+!data/interim/sep28k_manifest.csv
+
+# Model checkpoints — too large for GitHub (use DVC or Kaggle)
+models/*.pt
+models/*.pth
+models/*.bin
+
+# MLflow tracking
+mlruns/
+
+# DVC internal
+.dvc/tmp/
+
+# Mac OS-specific storage files
+.DS_Store
+
+# vim
+*.swp
+*.swo
+
+# Mypy cache
+.mypy_cache/

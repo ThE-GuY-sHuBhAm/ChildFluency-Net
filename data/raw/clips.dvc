@@ -1,0 +1,6 @@
+outs:
+- md5: 075f3710bb1832e2f842bb07c9780ff4.dir
+  size: 2012403786
+  nfiles: 20906
+  hash: md5
+  path: clips

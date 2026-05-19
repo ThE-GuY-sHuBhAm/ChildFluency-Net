@@ -1,0 +1,46 @@
+# dvc.yaml
+stages:
+  make_manifests:
+    cmd: python src/data/make_dataset.py
+    deps:
+      - src/data/make_dataset.py
+      - data/raw/uclass_release1
+      - data/raw/uclass_release2
+      - data/raw/clips
+      - data/raw/metadata/SEP-28k_labels.csv
+    outs:
+      - data/interim/uclass_manifest.csv
+      - data/interim/sep28k_manifest.csv
+
+  segment:
+    cmd: python src/data/segment.py
+    deps:
+      - src/data/segment.py
+      - data/interim/uclass_manifest.csv
+    params:
+      - params.yaml:
+          - data.target_sr
+          - data.window_sec
+          - data.stride_sec
+          - data.min_rms
+    outs:
+      - data/processed/segments/uclass
+    metrics:
+      - reports/segment_stats.json:
+          cache: false
+
+  augment:
+    cmd: python src/data/augment.py
+    deps:
+      - src/data/augment.py
+      - data/interim/sep28k_manifest.csv
+    params:
+      - params.yaml:
+          - augment.pitch_steps_low
+          - augment.pitch_steps_high
+          - data.target_sr
+    outs:
+      - data/processed/sep28k_augmented
+    metrics:
+      - reports/augment_stats.json:
+          cache: false
