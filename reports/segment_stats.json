@@ -1,0 +1,7 @@
+{
+  "total_segments": 22363,
+  "recordings_processed": 289,
+  "recordings_failed": 0,
+  "avg_segments_per_rec": 77.4,
+  "output_dir": "C:\\Users\\Lenovo\\Desktop\\Projects\\Child_Disfluency_Detection\\data\\processed\\segments\\uclass"
+}

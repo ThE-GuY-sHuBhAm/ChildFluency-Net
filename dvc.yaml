@@ -25,6 +25,7 @@ stages:
           - data.min_rms
     outs:
       - data/processed/segments/uclass
+      - data/interim/uclass_segments.csv
     metrics:
       - reports/segment_stats.json:
           cache: false
