@@ -46,3 +46,29 @@ stages:
     metrics:
       - reports/augment_stats.json:
           cache: false
+  combine_datasets:
+    cmd: python src/data/combine_datasets.py
+    deps:
+      - src/data/combine_datasets.py
+      - data/interim/sep28k_manifest.csv
+      - data/interim/sep28k_augmented_manifest.csv
+    outs:
+      - data/interim/stage1_train.csv
+    metrics:
+      - reports/dataset_stats.json:
+          cache: false
+
+  build_features:
+    cmd: python src/features/build_features.py
+    deps:
+      - src/features/build_features.py
+      - data/interim/uclass_manifest.csv
+      - data/interim/uclass_segments.csv
+    params:
+      - params.yaml:
+          - data.target_sr
+    outs:
+      - data/processed/lpe_features
+    metrics:
+      - reports/lpe_stats.json:
+          cache: false
