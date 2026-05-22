@@ -1,0 +1,7 @@
+{
+  "total_lpe_files": 22363,
+  "segments_processed": 22363,
+  "segments_skipped": 0,
+  "recordings_failed": 0,
+  "device_used": "cuda"
+}
