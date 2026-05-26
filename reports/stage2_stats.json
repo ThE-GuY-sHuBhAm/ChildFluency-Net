@@ -1,0 +1,8 @@
+{
+  "uclass_segments": 22363,
+  "teens_clips": 24998,
+  "total": 47361,
+  "teens_converted": 24998,
+  "teens_input_dir": "C:\\Users\\Lenovo\\Desktop\\Projects\\Child_Disfluency_Detection\\data\\raw\\commonvoice_teens",
+  "teens_output_dir": "C:\\Users\\Lenovo\\Desktop\\Projects\\Child_Disfluency_Detection\\data\\raw\\commonvoice_teens_wav"
+}

@@ -68,7 +68,8 @@ def segment_recording(wav_path: Path, speaker_id: str, label: int,
             continue
 
         # Build output filename
-        seg_name = f"{speaker_id}_r{release}_{seg_idx:04d}.wav"
+        rec_stem = wav_path.stem.replace(".audio", "")
+        seg_name = f"{rec_stem}_r{release}_{seg_idx:04d}.wav"
         seg_path = SEG_OUT_DIR / seg_name
 
         # Save segment
