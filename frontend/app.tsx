@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { AudioLines, Upload, Mic, ShieldCheck, Clock3, ArrowRight, ArrowUpRight,
-  FileAudio2, X, LoaderCircle, Square, Download, Play, SlidersHorizontal,
-  ChevronDown, Printer, AlertCircle, Monitor } from "lucide-react"
+  FileAudio2, X, LoaderCircle, Square, SlidersHorizontal,
+  ChevronDown, AlertCircle, Monitor } from "lucide-react"
 import "@fontsource-variable/manrope/index.css"
+import { Results } from "./Results"
+import { time } from "./overview"
 import mark from "./vaani.svg"
 import "./style.css"
 import { analyzeDemo, type Result, type Progress } from "./chunks"
 
 type Info = {device: string; epoch: number; public_demo: boolean; precision?:string; max_seconds:number; max_recording_seconds?:number}
-const time = (n: number) => Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2,"0")
-const pct = (n: number) => (n * 100).toFixed(1) + "%"
 const formats = ".wav,.mp3,.flac,.m4a,.ogg,.webm,.aac,.mp4"
 
 async function demoAudio(file:File, limit:number, autoStopped:boolean) {
@@ -48,7 +48,7 @@ function Guide({more,demo}:{more:()=>void;demo:boolean}) {
         })}
         {[0,2,4,6].map((n,i)=><text key={i} x={6+99*i} y="110" textAnchor={i===0?"start":i===3?"end":"middle"} fill="#d3e5e6" fontSize="11">{n}s</text>)}
       </svg>
-      <p>You'll see which windows crossed your threshold and can play them back.</p>
+      <p>Vaani groups nearby highlights so you can listen again. Open the Research view for detailed scores.</p>
       <button className="link" onClick={more}>Understand the results <ArrowUpRight size={16}/></button>
     </div>
     <div className="privacy"><ShieldCheck size={23}/><div><strong>{demo?"Before you share":"Private by design"}</strong>
@@ -85,41 +85,6 @@ function Waveform({file}:{file:File}) {
   </svg>:null
 }
 
-function Summary({data,seek}:{data:Result;seek:(s:number)=>void}) {
-  const [selected,setSelected] = useState(0)
-  const score = data.window_scores[selected]
-  function download() {
-    const rows = data.window_scores.map(w=>[w.start_sec,w.end_sec,w.sld_prob,data.threshold,w.prediction].join(","))
-    const link = document.createElement("a")
-    link.href = URL.createObjectURL(new Blob([["start_sec,end_sec,score,threshold,result", ...rows].join("\n")], {type:"text/csv"}))
-    link.download="vaani-windows.csv"
-    link.click()
-    setTimeout(()=>URL.revokeObjectURL(link.href),1000)
-  }
-  return <section className="card summary" aria-live="polite">
-    <div className="row"><h2><span className="print-name">Vaani · </span>Analysis results</h2><div className="row">
-      <button className="outline" onClick={download}><Download/> CSV</button>
-      <button className="outline" onClick={()=>window.print()}><Printer/> Print report</button></div></div>
-    <div className="metrics">
-      <div>Flagged windows<b>{data.n_windows_positive} of {data.n_windows_total}</b></div>
-      <div>Flagged share<b>{pct(data.positive_rate)}</b></div>
-      <div>Mean score<b>{data.mean_window_score.toFixed(3)}</b></div>
-      <div>Threshold<b>{data.threshold.toFixed(2)}</b></div>
-    </div>
-    <div className="row"><strong>Window timeline</strong><small>{time(data.duration_sec)} audio · Analyzed in {data.processing_time_sec}s</small></div>
-    <p>Select a bar to play its four seconds. Amber marks scores at or above the threshold.</p>
-    <div className="timeline">
-      {data.window_scores.map((w,i)=><button key={w.start_sec}
-        aria-pressed={i===selected} className={w.prediction==="SLD"?"flag":""}
-        onClick={()=>{setSelected(i);seek(w.start_sec)}} title={time(w.start_sec)+" · "+pct(w.sld_prob)}
-        aria-label={"Play window at "+w.start_sec+" seconds, score "+w.sld_prob.toFixed(3)}>
-        <span style={{height:Math.max(4,100*w.sld_prob)+"%"}}/></button>)}
-    </div>
-    <div className="row detail"><span>{time(score.start_sec)} – {time(score.end_sec)} · Score {score.sld_prob.toFixed(3)}</span>
-      <button className="text" onClick={()=>seek(score.start_sec)}><Play/> Play window</button></div>
-    <p>Only complete, audible windows are scored. Windows overlap, so the flagged share measures neither time spent stuttering nor the percentage of syllables affected.</p>
-  </section>
-}
 function App() {
   const [info,setInfo]=useState<Info|null>(null)
   const [consent,setConsent]=useState(false)
@@ -146,7 +111,6 @@ function App() {
   const audio=useRef<HTMLAudioElement>(null)
   const input=useRef<HTMLInputElement>(null)
   const dialog=useRef<HTMLDialogElement>(null)
-  const stopAt=useRef<number|null>(null)
   function more(title:string) {setPage(title);dialog.current?.showModal()}
   useEffect(()=>{
     async function check() {
@@ -168,7 +132,7 @@ function App() {
   },[file])
   function choose(f?:File, stoppedAtLimit=false) {
     autoStopped.current=stoppedAtLimit
-    setError("");setData(null);setFile(null);setConsent(false);stopAt.current=null
+    setError("");setData(null);setFile(null);setConsent(false)
     if(!f)return
     if(f.size>fileLimit*1024*1024)return setError("Choose a file up to "+fileLimit+" MiB.")
     if(!f.size)return setError("This file is empty.")
@@ -229,17 +193,10 @@ function App() {
         if(!r.ok){setError(typeof body.detail==="string"?body.detail:"Could not analyze this recording.");return}
         setData(body)
       }
-      requestAnimationFrame(()=>document.querySelector(".summary")?.scrollIntoView({behavior:"smooth",block:"nearest"}))
+      requestAnimationFrame(()=>document.querySelector(".summary")?.scrollIntoView({behavior:"smooth",block:"start"}))
     } catch(e){
       if(!task.signal.aborted)setError(e instanceof Error && e.constructor===Error?e.message:"Could not reach Vaani. Please try again shortly.")
     } finally{controller.current=null;setProgress(null);setBusy(false)}
-  }
-  function seek(start:number) {
-    const player=audio.current
-    if(!player)return
-    stopAt.current=start+4
-    player.currentTime=start
-    player.play().catch(()=>setError("Your browser cannot play this audio format. Try a WAV file."))
   }
   return <>
     <header><div className="wrap top">
@@ -251,7 +208,7 @@ function App() {
     </div></header>
     <main className="wrap" id="analysis">
       <div className="intro"><h1>Speech analysis</h1>
-        <p>Explore patterns of stuttering-like disfluency in a speech recording.</p></div>
+        <p>Listen for possible breaks in the flow of speech in your recording.</p></div>
       <div className="layout">
         <section className="card workspace">
           <div className="tabs">
@@ -278,17 +235,14 @@ function App() {
             <div className="row"><FileAudio2/><strong>{file.name}</strong>
             <button aria-label="Remove recording" disabled={busy} onClick={()=>choose()}><X/></button></div>
             <Waveform file={file}/>
-            <audio ref={audio} src={source} controls onTimeUpdate={e=>{
-              if(stopAt.current!==null && e.currentTarget.currentTime>=stopAt.current){
-                e.currentTarget.pause();stopAt.current=null
-              }
-            }} onPause={()=>{stopAt.current=null}}/>
+            <audio ref={audio} src={source} controls/>
             <small>{(file.size/1024/1024).toFixed(2)} MiB</small>
           </div>}
           <div className="row limits"><span><Clock3/> 4 sec – {secondsLimit%60===0?secondsLimit/60+" min":secondsLimit+" sec"}</span><span>Up to {fileLimit} MiB</span></div>
           {demo && secondsLimit===60 && !busy && <p className="estimate">A one-minute recording takes about five minutes to analyze. Keep this tab open.</p>}
           <details>
-            <summary><SlidersHorizontal/> Detection threshold <b>{threshold.toFixed(2)}</b><ChevronDown/></summary>
+            <summary><SlidersHorizontal/> Advanced settings <b>{threshold!==.5?"Custom":""}</b><ChevronDown/></summary>
+            <p>Detection threshold <strong>{threshold.toFixed(2)}</strong></p>
             <input aria-label="Detection threshold" type="range" min=".1" max=".9" step=".05" value={threshold} disabled={busy}
               onChange={e=>{setThreshold(+e.target.value);setData(null)}}/>
             <p>Lower values flag more windows. The research default is 0.50.</p>
@@ -311,7 +265,7 @@ function App() {
         </section>
         <Guide demo={demo} more={()=>more("Understanding results")}/>
       </div>
-      {data && <Summary data={data} seek={seek}/>}
+      {data && <Results data={data} audio={audio}/>}
       <footer><span><Monitor/> {demo?"Public research demo":"Local research tool"} {info?" · "+(info.device==="cuda"?"GPU":"CPU"):""}{info?.precision==="int8"?" · INT8":""}</span>
         <span>For research use only. Results cannot diagnose a speech disorder.</span></footer>
     </main>
@@ -327,7 +281,8 @@ function App() {
         {info?.precision==="int8"&&<p>This demo uses an experimental quantized copy. Individual scores and flags can differ from the original.</p>}
         <p>Most validation windows contained disfluencies. Results on this small sample may not generalize to other speakers, children or recording conditions.</p>
       </>:<>
-        <p>Each score represents how strongly the model associates one four-second window with stuttering-like disfluency. It cannot identify the exact moment of an event.</p>
+        <p>In the Personal view, amber marks sections to revisit. Green means Vaani did not highlight that audio. Gray marks audio outside the parts Vaani could check.</p>
+        <p>In the Research view, each score represents how strongly the model associates one four-second window with stuttering-like disfluency. It cannot identify the exact moment of an event.</p>
         <p>The flagged share is the number of windows at or above your threshold divided by the number analyzed. Overlapping windows can flag the same event twice. Quiet windows and partial windows at the end are skipped.</p>
         <p>Use the timeline to listen to the original speech. These scores cannot determine clinical severity.</p>
       </>}

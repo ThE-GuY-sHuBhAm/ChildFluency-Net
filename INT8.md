@@ -41,6 +41,16 @@ On the free profile, `/model/info` advertises `max_recording_seconds=60` for the
 
 5. Check `/ready` and `/model/info` over HTTPS, confirm `precision` is `int8`, and test a short permitted sample. Monitor memory, latency and usage after cold starts. The app admits one analysis at a time and six attempts per minute across the service. Stop sharing if it cannot keep up. Suspend the service and revoke the token to withdraw access.
 
+## Reading results
+
+Personal is the default view. Amber covers the union of highlighted windows, including any surrounding audio within those windows. Touching and overlapping highlights appear as one playable section. Green covers other analyzed audio. Gray marks intervals without a scored window, including incomplete tails. These sections are listening cues, and the count does not measure speech events or severity.
+
+Download PDF creates a personal listening guide in the browser without the audio, source filename or technical scores. Research shows individual window scores and retains the CSV and print options. Switching views uses the existing result. No additional audio is sent. Run the frontend tests from the repository root with Node 24 after installing the frontend dependencies.
+
+```powershell
+node --test tests/chunks.test.mjs tests/overview.test.mjs
+```
+
 ## Reproduction in the full research workspace
 
 The original source is `models/stage2_fyp_best.pt`. The exporter checks its SHA-256, loads it read-only, converts the six large projections in each of 24 transformer blocks to per-channel dynamic INT8, and leaves the convolutional, positional, normalization, linguistic and scoring components in FP32. Both original output heads are retained. No training or calibration data is used for export.
