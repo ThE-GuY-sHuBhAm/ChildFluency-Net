@@ -6,24 +6,20 @@ import { AudioLines, Upload, Mic, ShieldCheck, Clock3, ArrowRight, ArrowUpRight,
 import "@fontsource-variable/manrope/index.css"
 import mark from "./vaani.svg"
 import "./style.css"
+import { analyzeDemo, type Result, type Progress } from "./chunks"
 
-type Score = { start_sec: number; end_sec: number; sld_prob: number; prediction: string }
-type Result = {
-  duration_sec: number; processing_time_sec: number; n_windows_total: number
-  n_windows_positive: number; positive_rate: number; threshold: number
-  window_scores: Score[]; mean_window_score: number; filename: string
-}
-type Info = {device: string; epoch: number; public_demo: boolean; precision?:string; max_seconds:number}
+type Info = {device: string; epoch: number; public_demo: boolean; precision?:string; max_seconds:number; max_recording_seconds?:number}
 const time = (n: number) => Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2,"0")
 const pct = (n: number) => (n * 100).toFixed(1) + "%"
 const formats = ".wav,.mp3,.flac,.m4a,.ogg,.webm,.aac,.mp4"
 
-async function demoAudio(file:File, limit:number) {
+async function demoAudio(file:File, limit:number, autoStopped:boolean) {
   const context = new OfflineAudioContext(1, 1, 16000)
   const decoded = await context.decodeAudioData(await file.arrayBuffer())
-  if (decoded.duration < 4 || decoded.duration > limit)
+  if (decoded.duration < 4 || (decoded.duration > limit && !autoStopped))
     throw new RangeError("Choose a clip between 4 and "+limit+" seconds for the demo.")
-  const renderer = new OfflineAudioContext(1, decoded.length, 16000)
+  // The final MediaRecorder packet can extend past the automatic stop time.
+  const renderer = new OfflineAudioContext(1, Math.min(decoded.length,limit*16000), 16000)
   const source = renderer.createBufferSource()
   source.buffer = decoded
   source.connect(renderer.destination)
@@ -128,7 +124,8 @@ function App() {
   const [info,setInfo]=useState<Info|null>(null)
   const [consent,setConsent]=useState(false)
   const demo = info?.public_demo ?? !["127.0.0.1","localhost","[::1]"].includes(location.hostname)
-  const secondsLimit = info?.max_seconds ?? (demo?30:300)
+  const secondsLimit = info?.max_recording_seconds ?? info?.max_seconds ?? (demo?60:300)
+  const fileLimit = demo?16:50
   const [offline,setOffline]=useState(false)
   const [recordMode,setRecordMode]=useState(false)
   const [seconds,setSeconds]=useState(0)
@@ -140,6 +137,9 @@ function App() {
   const [source,setSource]=useState("")
   const [error,setError]=useState("")
   const [busy,setBusy]=useState(false)
+  const [progress,setProgress]=useState<Progress|null>(null)
+  const controller=useRef<AbortController|null>(null)
+  const autoStopped=useRef(false)
   const [data,setData]=useState<Result|null>(null)
   const [page,setPage]=useState("")
   const mic=useRef<MediaRecorder|null>(null)
@@ -154,7 +154,7 @@ function App() {
         const r=await fetch("/model/info")
         if (!r.ok) throw Error()
         setInfo(await r.json());setOffline(false)
-      } catch {setOffline(true);setInfo(null)}
+      } catch {setOffline(true)}
     }
     check()
     const id=setInterval(check,15000)
@@ -166,10 +166,11 @@ function App() {
     setSource(url)
     return ()=>URL.revokeObjectURL(url)
   },[file])
-  function choose(f?:File) {
+  function choose(f?:File, stoppedAtLimit=false) {
+    autoStopped.current=stoppedAtLimit
     setError("");setData(null);setFile(null);setConsent(false);stopAt.current=null
     if(!f)return
-    if(f.size>(demo?10:50)*1024*1024)return setError("Choose a file up to "+(demo?10:50)+" MiB.")
+    if(f.size>fileLimit*1024*1024)return setError("Choose a file up to "+fileLimit+" MiB.")
     if(!f.size)return setError("This file is empty.")
     if(!formats.split(",").some(ext=>f.name.toLowerCase().endsWith(ext)))
       return setError("Choose a supported audio file. WAV works best.")
@@ -186,19 +187,22 @@ function App() {
       const chunks:Blob[]=[]
       recorder.ondataavailable=e=>chunks.push(e.data)
       const start=Date.now()
+      let stoppedAtLimit=false
       recorder.start()
       const timer=setInterval(()=>{
         const now=Math.floor((Date.now()-start)/1000)
         setSeconds(now)
-        // Leave room for the final encoded audio packet under the server's five-minute limit.
-        if(now>=Math.max(4,secondsLimit-1) && recorder.state==="recording") recorder.stop()
+        if(now>=(demo?secondsLimit:secondsLimit-1) && recorder.state==="recording"){
+          stoppedAtLimit=true
+          recorder.stop()
+        }
       },200)
       recorder.onstop=()=>{
         clearInterval(timer)
         stream?.getTracks().forEach(t=>t.stop())
         setRecording(false)
         const ext=recorder.mimeType.includes("mp4")?"m4a":recorder.mimeType.includes("ogg")?"ogg":"webm"
-        choose(new File(chunks,"Recording."+ext,{type:recorder.mimeType}))
+        choose(new File(chunks,"Recording."+ext,{type:recorder.mimeType}),stoppedAtLimit)
       }
       setSeconds(0);setRecording(true)
     } catch {
@@ -209,25 +213,26 @@ function App() {
   async function analyze(){
     if(!file||busy||!info||(demo&&!consent))return
     setBusy(true);setData(null);setError("")
+    const task=new AbortController()
+    controller.current=task
     try{
-      let request: RequestInit
       if(demo){
         let pcm:ArrayBuffer
-        try{pcm=await demoAudio(file,secondsLimit)}
+        try{pcm=await demoAudio(file,secondsLimit,autoStopped.current)}
         catch(e){setError(e instanceof RangeError?e.message:"This browser could not decode the clip. Try WAV.");return}
-        request={body:pcm,headers:{"Content-Type":"application/octet-stream","X-Vaani-Consent":"adult-sample"}}
+        setData(await analyzeDemo(pcm,info.max_seconds,threshold,task.signal,setProgress))
       } else {
         const form=new FormData()
         form.append("file",file)
-        request={body:form}
+        const r=await fetch("/predict?threshold="+threshold,{method:"POST",body:form})
+        const body=await r.json()
+        if(!r.ok){setError(typeof body.detail==="string"?body.detail:"Could not analyze this recording.");return}
+        setData(body)
       }
-      const r=await fetch("/predict?threshold="+threshold,{method:"POST",...request})
-      const body=await r.json()
-      if(!r.ok){setError(typeof body.detail==="string"?body.detail:"Could not analyze this recording.");return}
-      setData(body)
       requestAnimationFrame(()=>document.querySelector(".summary")?.scrollIntoView({behavior:"smooth",block:"nearest"}))
-    } catch {setError("Could not reach Vaani. Please try again shortly.")}
-    finally{setBusy(false)}
+    } catch(e){
+      if(!task.signal.aborted)setError(e instanceof Error && e.constructor===Error?e.message:"Could not reach Vaani. Please try again shortly.")
+    } finally{controller.current=null;setProgress(null);setBusy(false)}
   }
   function seek(start:number) {
     const player=audio.current
@@ -242,7 +247,7 @@ function App() {
       <nav><a href="#analysis" aria-current="page">Analyze</a>
       <button onClick={()=>more("Research")}>Research</button>
       <button onClick={()=>more("About")}>About</button></nav>
-      <div className={"status"+(info?" on":"")}><i/>{info?"Model ready":offline?"Offline":"Connecting"}</div>
+      <div className={"status"+(info&&!offline?" on":"")}><i/>{offline?"Offline":info?"Model ready":"Connecting"}</div>
     </div></header>
     <main className="wrap" id="analysis">
       <div className="intro"><h1>Speech analysis</h1>
@@ -267,7 +272,7 @@ function App() {
           {!file && recordMode && <div className="drop">
             <strong>{recording?time(seconds):"Record a speech sample"}</strong>
             <span>{recording?"Recording from microphone":"Use a quiet space and speak naturally."}</span>
-            <button disabled={requesting} className="outline" onClick={record}>{recording?<Square/>:<Mic/>}{recording?"Stop recording":requesting?"Connecting…":"Start recording"}</button>
+            <button disabled={requesting||(!recording&&!info)} className="outline" onClick={record}>{recording?<Square/>:<Mic/>}{recording?"Stop recording":requesting?"Connecting…":"Start recording"}</button>
           </div>}
           {file && <div className="drop preview">
             <div className="row"><FileAudio2/><strong>{file.name}</strong>
@@ -280,7 +285,8 @@ function App() {
             }} onPause={()=>{stopAt.current=null}}/>
             <small>{(file.size/1024/1024).toFixed(2)} MiB</small>
           </div>}
-          <div className="row limits"><span><Clock3/> 4 sec – {demo?secondsLimit+" sec":"5 min"}</span><span>Up to {demo?10:50} MiB</span></div>
+          <div className="row limits"><span><Clock3/> 4 sec – {secondsLimit%60===0?secondsLimit/60+" min":secondsLimit+" sec"}</span><span>Up to {fileLimit} MiB</span></div>
+          {demo && secondsLimit===60 && !busy && <p className="estimate">A one-minute recording takes about five minutes to analyze. Keep this tab open.</p>}
           <details>
             <summary><SlidersHorizontal/> Detection threshold <b>{threshold.toFixed(2)}</b><ChevronDown/></summary>
             <input aria-label="Detection threshold" type="range" min=".1" max=".9" step=".05" value={threshold} disabled={busy}
@@ -292,8 +298,14 @@ function App() {
             <input type="checkbox" disabled={busy} checked={consent} onChange={e=>setConsent(e.target.checked)}/>
             I have permission to send this adult voice sample through the hosting provider to Vaani’s server for analysis.
           </label>}
-          <button className="primary" disabled={busy||!file||!info||(demo&&!consent)} onClick={analyze}>
-            {busy?<><LoaderCircle className="spin"/> {info?.precision==="int8"?"Analyzing… This can take a minute.":"Analyzing speech…"}</>:<>Analyze speech <ArrowRight/></>}
+          {progress && <div className="progress" role="status">
+            <div className="row"><strong>{Math.floor(100*progress.done/progress.total)}% complete</strong>
+              <button className="text" onClick={()=>controller.current?.abort()}>Cancel</button></div>
+            <progress aria-label="Analysis progress" value={progress.done} max={progress.total}/>
+            <small>{progress.waiting?"Server busy. Retrying automatically…":"About "+time(progress.remaining)+" remaining"} · Keep this tab open</small>
+          </div>}
+          <button className="primary" disabled={busy||!file||!info||offline||(demo&&!consent)} onClick={analyze}>
+            {busy?<><LoaderCircle className="spin"/> Analyzing speech…</>:<>Analyze speech <ArrowRight/></>}
           </button>
           {offline&&<p role="alert">Vaani is offline. Reconnecting automatically.</p>}
         </section>

@@ -9,6 +9,7 @@
 frontend/**
 !frontend/index.html
 !frontend/app.tsx
+!frontend/chunks.ts
 !frontend/vaani.svg
 !frontend/style.css
 !frontend/tsconfig.json

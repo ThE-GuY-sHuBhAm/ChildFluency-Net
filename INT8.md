@@ -23,7 +23,9 @@ When startup completes, visit the [local preview](http://127.0.0.1:8010/). Run `
 
 ## Optional hosting
 
-This is a research prototype for occasional, permitted adult samples. The free profile limits clips to 4–8 seconds. Processing may take a minute or more, especially on cold starts. The interface sends audio to the host after confirmation. It sends no original filename and keeps no recording history. Providers may retain operational logs. Never upload children's recordings or sensitive details to a public demo.
+This is a research prototype for occasional, permitted adult samples. The browser accepts 4–60 seconds and up to 16 MiB. Keep the page open during analysis. A full minute can take several minutes. The interface sends audio to the host after confirmation. It sends no original filename and keeps no recording history. Providers may retain operational logs. Never upload children's recordings or sensitive details to a public demo.
+
+On the free profile, `/model/info` advertises `max_recording_seconds=60` for the browser and `max_seconds=8` for each PCM request. A minute contains 29 complete four-second windows. The browser sends nine eight-second chunks starting six seconds apart and a final six-second chunk at 54 seconds. The two-second overlap keeps each window intact and scores it once. Silent windows are skipped. The browser combines scores by their original timestamps and waits when the server returns a retry delay.
 
 1. Before publishing, review permission to use the trained model, hosting terms and costs. Read [Render compute plans](https://render.com/docs/compute-plans) and [free web service limits](https://render.com/docs/free). Free services can sleep after inactivity. Restarting can require downloading the model again. Frequent downloads can trigger external traffic restrictions.
 2. If approved for deployment, put only `vaani-int8.zip` at the root of a **private** Hugging Face model repository. Record its commit ID and archive SHA-256. Use a read-only token restricted to that repository. A Hugging Face Space is unnecessary.

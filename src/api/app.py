@@ -86,7 +86,8 @@ async def lifespan(app: FastAPI):
         app.state.model = Int8Model(checkpoint)
         app.state.info = dict(checkpoint=checkpoint.name, epoch=24, device="cpu", precision="int8",
                               public_demo=True, window_sec=WINDOW_SEC, stride_sec=STRIDE_SEC,
-                              target_sr=TARGET_SR, max_seconds=DEMO_SECONDS, max_bytes=DEMO_BYTES)
+                              target_sr=TARGET_SR, max_seconds=DEMO_SECONDS, max_bytes=DEMO_BYTES,
+                              max_recording_seconds=60)
         try:
             yield
         finally:
@@ -248,7 +249,8 @@ def analyze(audio, filename, threshold, return_windows, started):
     try:
         scores = predict_windows(audio, app.state.model, app.state.info["device"], threshold)
         if not scores:
-            raise HTTPException(422, "No audible windows found. Try a clearer recording.")
+            raise HTTPException(422, "No audible windows found. Try a clearer recording.",
+                                headers={"X-Vaani-Silence": "1"})
         count = sum(w.prediction == "SLD" for w in scores)
         elapsed = round(time.monotonic() - started, 2)
         log.info("Scored %d windows in %.2f seconds", len(scores), elapsed)
@@ -269,7 +271,8 @@ def analyze(audio, filename, threshold, return_windows, started):
 def acquire():
     ready()
     if not busy.acquire(blocking=False):
-        raise HTTPException(429, "Another recording is being analyzed. Try again shortly.")
+        raise HTTPException(429, "Another recording is being analyzed. Try again shortly.",
+                            headers={"Retry-After": "5"})
 
 
 def predict(file: UploadFile = File(...), threshold: float = Query(0.5, ge=0, le=1),
@@ -294,7 +297,9 @@ async def demo_predict(request: Request, threshold: float = Query(0.5, ge=0, le=
     while recent and recent[0] <= started - 60:
         recent.popleft()
     if len(recent) >= 6:
-        raise HTTPException(429, "Demo limit reached. Try again in a minute.")
+        retry = max(1, int(recent[0] + 60 - started) + 1)
+        raise HTTPException(429, "Demo limit reached. Try again in a minute.",
+                            headers={"Retry-After": str(retry)})
     acquire()
     try:
         recent.append(started)
