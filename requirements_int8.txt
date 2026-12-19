@@ -1,0 +1,8 @@
+# Slim demo runtime. Export tools and PyTorch are only needed during conversion.
+fastapi==0.136.1
+uvicorn==0.47.0
+pydantic==2.13.4
+numpy==2.4.4
+pyyaml==6.0.3
+onnxruntime==1.26.0
+huggingface-hub==0.36.2
