@@ -10,6 +10,7 @@ augment:
   pitch_steps_high: 8.0
 
 model:
+  wavlm_name: "microsoft/wavlm-large"
   acoustic_dim: 256
   lpe_dim: 32
   hidden_dim: 128
@@ -26,9 +27,3 @@ train:
   lr_heads_stage2: 0.00005
   pos_weight_sld: 3.0
   pos_weight_od: 2.0
-model:
-  wavlm_name: "microsoft/wavlm-large"
-  acoustic_dim: 256
-  lpe_dim: 32
-  hidden_dim: 128
-  dropout: 0.3

@@ -118,3 +118,32 @@ mlruns/
 
 # Mypy cache
 .mypy_cache/
+
+# Local web builds and private inference artifacts
+node_modules/
+.local/
+.venv/
+.env.*
+!.env.example
+/checkpoints/
+/models/*
+!/models/.gitkeep
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.h5
+*.npz
+*.npy
+*.zip
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.webm
+*.ogg
+*.aac
+*.mp4
+*.parquet

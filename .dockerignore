@@ -1,0 +1,26 @@
+# Allow only the inference code and web build inputs into the Docker build context.
+**
+!requirements_int8.txt
+!Dockerfile.int8
+!params.yaml
+!frontend/
+frontend/**
+!frontend/index.html
+!frontend/app.tsx
+!frontend/chunks.ts
+!frontend/overview.ts
+!frontend/report.ts
+!frontend/Results.tsx
+!frontend/vaani.svg
+!frontend/style.css
+!frontend/tsconfig.json
+!frontend/package.json
+!frontend/package-lock.json
+!src/
+src/**
+!src/__init__.py
+!src/api/
+src/api/**
+!src/api/__init__.py
+!src/api/app.py
+!src/api/int8.py

@@ -1,0 +1,26 @@
+FROM node:24-slim AS frontend
+WORKDIR /web
+COPY frontend/package*.json ./
+RUN --mount=type=secret,id=local_ca \
+    if [ -f /run/secrets/local_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/local_ca; fi; \
+    npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.11-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HF_HUB_DISABLE_TELEMETRY=1 \
+    HF_HUB_DISABLE_XET=1 VAANI_PUBLIC_DEMO=1 VAANI_INT8=1 PORT=8000 \
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MALLOC_ARENA_MAX=2
+RUN useradd --create-home --uid 1000 vaani
+WORKDIR /app
+COPY requirements_int8.txt .
+RUN --mount=type=secret,id=local_ca --mount=type=cache,target=/root/.cache/pip \
+    if [ -f /run/secrets/local_ca ]; then export PIP_CERT=/run/secrets/local_ca; fi; \
+    pip install --disable-pip-version-check -r requirements_int8.txt
+COPY src/__init__.py ./src/
+COPY src/api/__init__.py src/api/app.py src/api/int8.py ./src/api/
+COPY params.yaml .
+COPY --from=frontend /web/dist ./frontend/dist
+USER vaani
+EXPOSE 8000
+CMD ["sh", "-c", "exec uvicorn src.api.app:app --host 0.0.0.0 --port \"$PORT\" --workers 1 --no-access-log --no-server-header --limit-concurrency 16"]

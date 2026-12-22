@@ -1,6 +1,6 @@
 # Vaani
 
-[Open the live demo](https://vaani-web-3050.onrender.com/) · [Web application source](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/codex/vaani-web) · [Research source](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/main)
+[Open the live demo](https://vaani-web-3050.onrender.com/) · [Web interface](frontend/) · [Inference API](src/api/) · [Research models](src/models/)
 
 Vaani is a **stuttering detection platform** designed to help speech-language clinicians identify where a child may be stuttering in a recording.
 
@@ -10,14 +10,14 @@ Vaani analyzes overlapping four-second segments and marks possible moments of st
 >
 > **Public demo · Adults only.** Audio is sent to a hosted server for analysis. Use only adult recordings with the speaker's permission. Do not upload children's voices or sensitive information.
 
-## Choose the right branch
+## Getting started
 
-| Branch | Contents | Start here if you want to… |
-| --- | --- | --- |
-| [`codex/vaani-web`](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/codex/vaani-web) | React interface, FastAPI service, INT8 inference, tests and Render configuration | Run, test or deploy the web app |
-| [`main`](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/main) | ChildFluency-Net research code, dataset preparation, linguistic features and training scripts | Study the original model and data pipeline |
+The default branch, `main`, contains the web app and the ChildFluency-Net research pipeline. The private model archive is excluded from Git.
 
-The setup and API below describe the [web release deployed on Render](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/commit/63538424e88fca7286ffc7209edbb63298521860). The model archive is private and excluded from Git. **You can build the interface and run the frontend tests without weights.**
+- **Try the app** with a permitted adult sample in the [hosted demo](https://vaani-web-3050.onrender.com/).
+- **Build the interface and run the frontend tests** without model access using the [local setup](#local-setup).
+- **Run inference** with an authorized INT8 archive using the [Python instructions](#run-the-complete-app-with-a-private-archive) or [Docker instructions](INT8.md).
+- **Explore the research** in the [training and evaluation code](src/models/). Training is separate from serving the app.
 
 ## Use the demo
 
@@ -63,7 +63,7 @@ flowchart TB
 | Inference | NumPy, ONNX Runtime 1.26.0 with the CPU provider, PyYAML |
 | Delivery | Node.js 24 build stage, Docker, Render web service, optional private Hugging Face Hub download |
 
-The [web branch](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/codex/vaani-web) has the following entry points.
+The web application uses the following entry points.
 
 | Path | Responsibility |
 | --- | --- |
@@ -76,7 +76,7 @@ The [web branch](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/codex/
 | `tests/`, `scripts/check_vaani_demo.py` | Client tests and a local generated-tone smoke test |
 | `Dockerfile.int8`, `.dockerignore`, `render.yaml` | Image build stages, allowed build inputs and Render service settings |
 
-### Research pipeline on `main`
+### Research pipeline
 
 ChildFluency-Net explores whether combining acoustic and linguistic information helps detect stuttering-like disfluencies. The research code pairs a WavLM acoustic encoder with a linguistic position encoder. The latter uses six features, including sentence position, word class and proximity to a clause boundary. The training code separates pretraining on SEP-28k speech from a second stage using UCLASS data.
 
@@ -87,7 +87,7 @@ ChildFluency-Net explores whether combining acoustic and linguistic information 
 | `src/features/` | Linguistic feature extraction using WhisperX and spaCy |
 | `src/models/` | PyTorch encoders, model fusion, training and evaluation |
 
-The research tree alone does not supply the data, complete training environment or weights needed to reproduce the hosted model. Use the web branch for the following instructions.
+The research tree alone does not supply the data, complete training environment or weights needed to reproduce the hosted model.
 
 ## Local setup
 
@@ -96,7 +96,7 @@ These commands use Windows PowerShell, Git, Node.js 24 with npm, and 64-bit Pyth
 ### Build and test without a model
 
 ```powershell
-git clone --branch codex/vaani-web --single-branch https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net.git vaani-web
+git clone --branch main --single-branch https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net.git vaani-web
 Set-Location vaani-web
 node --version
 npm.cmd --prefix frontend ci --no-audit --no-fund
@@ -148,12 +148,12 @@ The smoke test expects the epoch 24 demo on port 8010. With the eight-second set
 
 ## Configuration
 
-The table covers the web branch's INT8 runtime. Set values in the process environment or the hosting service's settings. Keep credentials out of source control, build arguments and browser code.
+The table covers the INT8 runtime. Set values in the process environment or the hosting service's settings. Keep credentials out of source control, build arguments and browser code.
 
 | Name | When needed | Meaning |
 | --- | --- | --- |
 | `VAANI_PUBLIC_DEMO` | Required, set by the image | `1` enables the consent-protected PCM route and demo limits. |
-| `VAANI_INT8` | Required, set by the image | `1` selects the CPU archive loader. The web branch does not bundle the PyTorch research stack. |
+| `VAANI_INT8` | Required, set by the image | `1` selects the CPU archive loader. The demo image omits the PyTorch research stack. |
 | `VAANI_INT8_SHA256` | Required | Expected SHA-256 of the trusted ZIP. The server checks it at startup. |
 | `VAANI_DEMO_SECONDS` | Set to `8` to match the live profile | Maximum seconds per request. Accepted range is 4–30, with an application default of 30. |
 | `DISFLUENCY_CHECKPOINT` | Local path override | Path to the archive. The default is `models/vaani-int8.zip` under the application root. An existing local file takes priority. |
@@ -191,10 +191,10 @@ The web demo serves the UI and API on the same origin. Interactive OpenAPI docum
 
 ## Deploying on Render
 
-Use the web branch's [Dockerfile](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/blob/codex/vaani-web/Dockerfile.int8) and [service configuration](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/blob/codex/vaani-web/render.yaml). The existing service is named `vaani-web`. The example Blueprint names its service `vaani-int8`.
+Use [Dockerfile.int8](Dockerfile.int8) and the [service configuration](render.yaml) for a new deployment. The existing service is named `vaani-web`. The example Blueprint names its service `vaani-int8`.
 
 1. Confirm permission to serve the model. For remote retrieval, store `vaani-int8.zip` at the root of a private Hugging Face model repository. Record the trusted archive digest and immutable model revision.
-2. Connect `codex/vaani-web` as a Docker web service with build context `.`, Dockerfile `./Dockerfile.int8` and health check `/ready`. The Blueprint specifies one free instance with automatic deployments disabled.
+2. Connect `main` as a Docker web service with build context `.`, Dockerfile `./Dockerfile.int8` and health check `/ready`. The Blueprint specifies one free instance with automatic deployments disabled.
 3. Set the three remote retrieval variables and `VAANI_INT8_SHA256` in Render. Confirm both mode flags are `1` and `VAANI_DEMO_SECONDS` is `8`. The image builds the client first, then runs a single non-root Uvicorn worker.
 4. After deployment, check `/ready` and `/model/info` on your service URL. Expect `precision` to be `int8`, `max_seconds` to be `8` and `max_recording_seconds` to be `60` for this profile. The hosted demo exposes [readiness](https://vaani-web-3050.onrender.com/ready) and [model metadata](https://vaani-web-3050.onrender.com/model/info) for comparison.
 
