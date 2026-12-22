@@ -1,57 +1,201 @@
-Child Disfluency Detection
-==============================
+# Vaani
 
-A short description of the project.
+[Open the live demo](https://vaani-web-3050.onrender.com/) · [Web application source](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/codex/vaani-web) · [Research source](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/main)
 
-Project Organization
-------------
+Vaani helps a listener find parts of a speech recording worth replaying. A single score for a whole recording gives little guidance about where to listen. Vaani scores short, overlapping sections, maps them back to the original audio and groups adjacent highlights into a listening guide.
 
-    ├── LICENSE
-    ├── Makefile           <- Makefile with commands like `make data` or `make train`
-    ├── README.md          <- The top-level README for developers using this project.
-    ├── data
-    │   ├── external       <- Data from third party sources.
-    │   ├── interim        <- Intermediate data that has been transformed.
-    │   ├── processed      <- The final, canonical data sets for modeling.
-    │   └── raw            <- The original, immutable data dump.
-    │
-    ├── docs               <- A default Sphinx project; see sphinx-doc.org for details
-    │
-    ├── models             <- Trained and serialized models, model predictions, or model summaries
-    │
-    ├── notebooks          <- Jupyter notebooks. Naming convention is a number (for ordering),
-    │                         the creator's initials, and a short `-` delimited description, e.g.
-    │                         `1.0-jqp-initial-data-exploration`.
-    │
-    ├── references         <- Data dictionaries, manuals, and all other explanatory materials.
-    │
-    ├── reports            <- Generated analysis as HTML, PDF, LaTeX, etc.
-    │   └── figures        <- Generated graphics and figures to be used in reporting
-    │
-    ├── requirements.txt   <- The requirements file for reproducing the analysis environment, e.g.
-    │                         generated with `pip freeze > requirements.txt`
-    │
-    ├── setup.py           <- makes project pip installable (pip install -e .) so src can be imported
-    ├── src                <- Source code for use in this project.
-    │   ├── __init__.py    <- Makes src a Python module
-    │   │
-    │   ├── data           <- Scripts to download or generate data
-    │   │   └── make_dataset.py
-    │   │
-    │   ├── features       <- Scripts to turn raw data into features for modeling
-    │   │   └── build_features.py
-    │   │
-    │   ├── models         <- Scripts to train models and then use trained models to make
-    │   │   │                 predictions
-    │   │   ├── predict_model.py
-    │   │   └── train_model.py
-    │   │
-    │   └── visualization  <- Scripts to create exploratory and results oriented visualizations
-    │       └── visualize.py
-    │
-    └── tox.ini            <- tox file with settings for running tox; see tox.readthedocs.io
+> **Research use only.** Vaani can highlight ordinary pauses and miss disfluencies. It cannot diagnose stuttering, measure severity or identify the exact start and end of a speech event. Use the hosted demo only with an adult speaker's permission. Avoid children's voices and sensitive content.
 
+## Choose the right branch
 
---------
+| Branch | Contents | Start here if you want to… |
+| --- | --- | --- |
+| [`codex/vaani-web`](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/codex/vaani-web) | React interface, FastAPI service, INT8 inference, tests and Render configuration | Run, test or deploy the web app |
+| [`main`](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/main) | ChildFluency-Net research code, dataset preparation, linguistic features and training scripts | Study the original model and data pipeline |
 
-<p><small>Project based on the <a target="_blank" href="https://drivendata.github.io/cookiecutter-data-science/">cookiecutter data science project template</a>. #cookiecutterdatascience</small></p>
+The setup and API below describe the [web release deployed on Render](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/commit/63538424e88fca7286ffc7209edbb63298521860). The model archive is private and excluded from Git. **You can build the interface and run the frontend tests without weights.**
+
+## Use the demo
+
+1. Choose **Upload file** or **Record audio**. Use 4–60 seconds of audio, up to 16 MiB. The file picker accepts WAV, MP3, FLAC, M4A, OGG, WebM, AAC and MP4. Decoding depends on the browser. Microphone recording requires browser permission.
+2. Preview the audio, confirm permission and select **Analyze speech**. Keep the tab open while the app processes the recording. Longer recordings require several requests. The progress display shows when the app is waiting for the server.
+3. In **Personal**, select a timeline section to replay it. Amber means **Listen again**, green means **No highlight**, and gray means **Not analyzed**. Download the listening guide as a PDF.
+4. In **Research**, select a bar to hear its four-second window, inspect the score, export a CSV or print the results. Changing views reuses the existing analysis.
+
+**How to interpret a result.** If two flagged windows cover 0–4 seconds and 2–6 seconds, Personal shows one section from 0–6 seconds. Research shows two flagged windows. A result of `22/22` means all 22 scored windows reached the selected threshold. It says nothing about the number of events or the percentage of syllables affected. The default threshold is 0.50. Advanced settings allow 0.10–0.90 in steps of 0.05.
+
+**Privacy.** The browser decodes the recording locally and sends audio samples to the server for inference. The request omits the original filename and container metadata. The application keeps no recording history. The hosting provider processes requests and may retain operational logs. PDF and CSV files are generated in the browser.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Browser
+        A["File or microphone"] --> B["Decode to 16 kHz mono PCM"]
+        B --> C["Schedule overlapping requests"]
+        D["Restore recording timestamps"] --> E["Personal timeline and PDF"]
+        D --> F["Research scores and CSV"]
+    end
+    subgraph Server
+        G["FastAPI validation and limits"] --> H["Complete audible windows"]
+        H --> I["ONNX Runtime on CPU"]
+        J["Verify private INT8 archive"] --> I
+    end
+    C -->|POST /predict| G
+    I -->|JSON scores| D
+    K["Local file or pinned private model"] --> J
+```
+
+- **Browser.** The live profile allows eight seconds per request. A 60-second recording produces nine eight-second requests and one six-second request. Adjacent requests share two seconds of context. Each complete window is scheduled once.
+- **Server.** Four-second windows advance by two seconds. Windows with root mean square amplitude below `0.001` are skipped. A full minute yields at most 29 scores. Audio without complete, audible coverage remains gray.
+- **Model.** The CPU runtime loads the quantized WavLM-based network in sections from a ZIP archive. It uses six fixed linguistic inputs of 0.5. The web app does not transcribe speech. Scores may differ from the full-precision research model.
+
+## Technology and source layout
+
+| Layer | Implementation |
+| --- | --- |
+| Web client | React 19, TypeScript 5.9, Vite 7, Web Audio API, MediaRecorder, pdf-lib |
+| HTTP API | Python 3.11, FastAPI, Pydantic, Uvicorn |
+| Inference | NumPy, ONNX Runtime 1.26.0 with the CPU provider, PyYAML |
+| Delivery | Node.js 24 build stage, Docker, Render web service, optional private Hugging Face Hub download |
+
+The [web branch](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/codex/vaani-web) has the following entry points.
+
+| Path | Responsibility |
+| --- | --- |
+| `frontend/app.tsx`, `frontend/chunks.ts` | Capture, audio conversion, consent, request scheduling, cancellation and retries |
+| `frontend/overview.ts`, `frontend/Results.tsx`, `frontend/report.ts` | Timeline merging, playback, research details and exports |
+| `frontend/package.json`, `frontend/package-lock.json` | Build script and locked frontend dependencies |
+| `src/api/app.py` | Startup, model verification, HTTP routes, window selection and static serving |
+| `src/api/int8.py` | Archive layout checks and sequential ONNX inference |
+| `params.yaml`, `requirements_int8.txt` | Audio parameters and pinned Python runtime dependencies |
+| `tests/`, `scripts/check_vaani_demo.py` | Client tests and a local generated-tone smoke test |
+| `Dockerfile.int8`, `.dockerignore`, `render.yaml` | Image build stages, allowed build inputs and Render service settings |
+
+### Research pipeline on `main`
+
+ChildFluency-Net explores whether combining acoustic and linguistic information helps detect stuttering-like disfluencies. The research code pairs a WavLM acoustic encoder with a linguistic position encoder. The latter uses six features, including sentence position, word class and proximity to a clause boundary. The training code separates pretraining on SEP-28k speech from a second stage using UCLASS data.
+
+| Path | Responsibility |
+| --- | --- |
+| `data/`, `dvc.yaml`, `params.yaml` | Manifests, DVC data pointers, pipeline stages and parameters |
+| `src/data/` | Manifest creation, segmentation, augmentation and dataset loading |
+| `src/features/` | Linguistic feature extraction using WhisperX and spaCy |
+| `src/models/` | PyTorch encoders, model fusion, training and evaluation |
+
+The research tree alone does not supply the data, complete training environment or weights needed to reproduce the hosted model. Use the web branch for the following instructions.
+
+## Local setup
+
+These commands use Windows PowerShell, Git, Node.js 24 with npm, and 64-bit Python 3.11. Start in a directory where `vaani-web` and `vaani-env` do not already exist. The separate checkout leaves any research workspace untouched.
+
+### Build and test without a model
+
+```powershell
+git clone --branch codex/vaani-web --single-branch https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net.git vaani-web
+Set-Location vaani-web
+node --version
+npm.cmd --prefix frontend ci --no-audit --no-fund
+npm.cmd --prefix frontend run build
+node --test tests/chunks.test.mjs tests/overview.test.mjs
+```
+
+The build type-checks the client and writes `frontend/dist/`. The tests cover chunk boundaries, silence, retries, cancellation, timeline merging and PDF generation. They use simulated HTTP responses. The build alone does not start an inference service. Keep generated `frontend/dist/` and `frontend/node_modules/` directories out of commits.
+
+### Run the complete app with a private archive
+
+Obtain the authorized `vaani-int8.zip` and its expected SHA-256 from the model maintainer. Keep the ZIP intact and outside the repository. A PyTorch checkpoint or a single ONNX file cannot replace it. The loader expects `features.onnx`, `position.onnx`, `block00.onnx` through `block23.onnx` and `heads.onnx` in that order.
+
+From the web checkout, confirm that `python` resolves to Python 3.11 before creating the environment.
+
+```powershell
+python --version
+python -m venv ..\vaani-env
+..\vaani-env\Scripts\python.exe -m pip install --disable-pip-version-check -q -r requirements_int8.txt
+..\vaani-env\Scripts\python.exe -m pip check
+```
+
+Set `DISFLUENCY_CHECKPOINT` to the absolute path of the private ZIP in this PowerShell session. Replace the example path and compare the displayed hash with the trusted digest before continuing.
+
+```powershell
+$env:DISFLUENCY_CHECKPOINT = "C:\private\vaani-int8.zip"
+Get-FileHash -LiteralPath $env:DISFLUENCY_CHECKPOINT -Algorithm SHA256
+```
+
+After verifying the hash, start the server in the same terminal.
+
+```powershell
+$env:VAANI_PUBLIC_DEMO = "1"
+$env:VAANI_INT8 = "1"
+$env:VAANI_DEMO_SECONDS = "8"
+$env:VAANI_INT8_SHA256 = (Get-FileHash -LiteralPath $env:DISFLUENCY_CHECKPOINT -Algorithm SHA256).Hash
+..\vaani-env\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8010 --workers 1
+```
+
+Open [the local app](http://127.0.0.1:8010/). FastAPI serves the compiled frontend and API together. In a second PowerShell terminal at the web checkout, check readiness and run the smoke test.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8010/ready
+Invoke-RestMethod http://127.0.0.1:8010/model/info
+..\vaani-env\Scripts\python.exe scripts\check_vaani_demo.py
+```
+
+The smoke test expects the epoch 24 demo on port 8010. With the eight-second setting it checks generated four- and eight-second tones, the number of windows and the score range. It does not evaluate speech accuracy. Press Ctrl+C in the server terminal to stop it.
+
+## Configuration
+
+The table covers the web branch's INT8 runtime. Set values in the process environment or the hosting service's settings. Keep credentials out of source control, build arguments and browser code.
+
+| Name | When needed | Meaning |
+| --- | --- | --- |
+| `VAANI_PUBLIC_DEMO` | Required, set by the image | `1` enables the consent-protected PCM route and demo limits. |
+| `VAANI_INT8` | Required, set by the image | `1` selects the CPU archive loader. The web branch does not bundle the PyTorch research stack. |
+| `VAANI_INT8_SHA256` | Required | Expected SHA-256 of the trusted ZIP. The server checks it at startup. |
+| `VAANI_DEMO_SECONDS` | Set to `8` to match the live profile | Maximum seconds per request. Accepted range is 4–30, with an application default of 30. |
+| `DISFLUENCY_CHECKPOINT` | Local path override | Path to the archive. The default is `models/vaani-int8.zip` under the application root. An existing local file takes priority. |
+| `VAANI_MODEL_REPO` | Required for remote retrieval | Private Hugging Face model repository ID in `owner/repository` form. |
+| `VAANI_MODEL_REVISION` | Required for remote retrieval | Full 40-character hexadecimal commit ID containing the ZIP. |
+| `VAANI_MODEL_TOKEN` | Required for remote retrieval | Secret read token scoped to the private model repository. |
+| `PORT` | Container startup | Uvicorn's listening port. The image defaults to 8000. The local command explicitly uses 8010. |
+
+## HTTP API
+
+The web demo serves the UI and API on the same origin. Interactive OpenAPI documentation is disabled in public mode.
+
+| Method | Path | Response |
+| --- | --- | --- |
+| GET | `/` | Compiled web interface when the frontend build exists |
+| GET | `/health` | Process status, model-loaded flag and device |
+| GET | `/ready` | Health response when loaded, otherwise HTTP 503 |
+| GET | `/model/info` | Model metadata, sample rate, window and stride, request and recording limits |
+| POST | `/predict?threshold=0.5` | Scores for one PCM request. Optional threshold ranges from 0 to 1 inclusive. |
+
+### Prediction contract
+
+- Send raw mono **16 kHz signed 16-bit little-endian PCM** without a WAV header or multipart wrapper. At the live setting, each request contains 128,000–256,000 bytes (4–8 seconds).
+- Set `Content-Type: application/octet-stream` and `X-Vaani-Consent: adult-sample`. Send a fixed `Content-Length` with no transfer encoding. If an `Origin` header is present, it must match the host with HTTP or HTTPS.
+- The response includes `filename` (always `sample`), `duration_sec`, `threshold`, `n_windows_total`, `n_windows_positive`, `positive_rate`, `mean_window_score`, `window_scores`, `processing_time_sec` and `note`.
+- Each window contains `window_idx`, `start_sec`, `end_sec`, `sld_prob` and `prediction`. Scores at or above the threshold receive `SLD` (stuttering-like disfluency). Others receive `below_threshold`. Times are relative to the request. The browser restores the original offsets.
+
+| HTTP status | What to check |
+| --- | --- |
+| 403, 411, 415 | Consent or origin, fixed body length, and media type respectively |
+| 408, 413 | Upload timeout or request over the configured byte limit |
+| 422 | Invalid threshold, short or odd-length PCM, or no audible windows. `X-Vaani-Silence: 1` identifies the last case. |
+| 429 | The worker is busy or its shared quota is exhausted. Respect `Retry-After`. |
+| 503 | Model unavailable |
+
+## Deploying on Render
+
+Use the web branch's [Dockerfile](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/blob/codex/vaani-web/Dockerfile.int8) and [service configuration](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/blob/codex/vaani-web/render.yaml). The existing service is named `vaani-web`. The example Blueprint names its service `vaani-int8`.
+
+1. Confirm permission to serve the model. For remote retrieval, store `vaani-int8.zip` at the root of a private Hugging Face model repository. Record the trusted archive digest and immutable model revision.
+2. Connect `codex/vaani-web` as a Docker web service with build context `.`, Dockerfile `./Dockerfile.int8` and health check `/ready`. The Blueprint specifies one free instance with automatic deployments disabled.
+3. Set the three remote retrieval variables and `VAANI_INT8_SHA256` in Render. Confirm both mode flags are `1` and `VAANI_DEMO_SECONDS` is `8`. The image builds the client first, then runs a single non-root Uvicorn worker.
+4. After deployment, check `/ready` and `/model/info` on your service URL. Expect `precision` to be `int8`, `max_seconds` to be `8` and `max_recording_seconds` to be `60` for this profile. The hosted demo exposes [readiness](https://vaani-web-3050.onrender.com/ready) and [model metadata](https://vaani-web-3050.onrender.com/model/info) for comparison.
+
+## Operational limits
+
+- One analysis request runs at a time. The worker admits six attempts per rolling minute across visitors. A full recording can take several minutes. The browser retries a busy request up to 12 times.
+- Very quiet windows and incomplete tails may go unscored. A green section only means the model did not highlight it at the chosen threshold.
+- The consent header communicates permission for each request. It cannot verify age or identity. The demo provides no user accounts or longitudinal tracking.
