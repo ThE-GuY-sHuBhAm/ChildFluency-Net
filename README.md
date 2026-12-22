@@ -2,9 +2,13 @@
 
 [Open the live demo](https://vaani-web-3050.onrender.com/) · [Web application source](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/codex/vaani-web) · [Research source](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/main)
 
-Vaani helps a listener find parts of a speech recording worth replaying. A single score for a whole recording gives little guidance about where to listen. Vaani scores short, overlapping sections, maps them back to the original audio and groups adjacent highlights into a listening guide.
+Vaani is a **stuttering detection platform** designed to help speech-language clinicians identify where a child may be stuttering in a recording.
 
-> **Research use only.** Vaani can highlight ordinary pauses and miss disfluencies. It cannot diagnose stuttering, measure severity or identify the exact start and end of a speech event. Use the hosted demo only with an adult speaker's permission. Avoid children's voices and sensitive content.
+Vaani analyzes overlapping four-second segments and marks possible moments of stuttering on a timeline. Clinicians can replay each highlighted section in context and use their judgment to determine what they hear.
+
+> **Research use only.** Highlights are approximate. Vaani can flag ordinary pauses and miss moments of stuttering. It cannot diagnose stuttering or measure its severity. It provides no treatment or cure.
+>
+> **Public demo · Adults only.** Audio is sent to a hosted server for analysis. Use only adult recordings with the speaker's permission. Do not upload children's voices or sensitive information.
 
 ## Choose the right branch
 
