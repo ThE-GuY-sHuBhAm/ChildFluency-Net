@@ -64,11 +64,23 @@ def consume(ref, duration):
     if not any(s is not None for s in scores):
         return None
     flagged = [c for c in clips if c["status"] == "highlighted"]
-    replay = flagged or [c for c in clips if c["score"] is not None]
+    # Give the writer exact, playable boundaries. Never join across an unchecked clip.
+    sections = []
+    for clip in flagged:
+        if sections and sections[-1][1] == clip["start"]:
+            sections[-1][1] = clip["end"]
+        else:
+            sections.append([clip["start"], clip["end"]])
+    focus = max(sections, key=lambda s: s[1]-s[0], default=[])
+    times = [f"{t//60}:{t%60:02d}" for t in focus]
+    adjacent = [c for c in clips if c["status"] == "below_threshold" and focus
+                and (c["end"] == focus[0] or c["start"] == focus[1])]
+    comparison = ("after" if any(c["start"] == focus[1] for c in adjacent)
+                  else "before" if adjacent else None)
     return {"duration_seconds": duration, "threshold": threshold, "total_clips": len(clips),
             "analyzed_clips": sum(c["score"] is not None for c in clips),
             "flagged_clips": len(flagged),
-            "allowed_replay_times": [f"0:{c['start']:02d}" for c in replay],
+            "sections_seconds": sections, "focus_times": times, "comparison": comparison,
             "clips": clips, "overlapping_windows": offsets}
 
 
@@ -82,38 +94,46 @@ def within_quota():
     return True
 
 
-PROMPT = """Write a new plain-English report for this specific non-clinical audio
-research recording. Read the complete ordered predictions in the JSON below.
-Describe where highlights cluster or how scores change. Only 'clips' count:
-overlapping_windows are extra checks across boundaries, never additional clips.
-Quiet or short clips are unscored. Do not infer what was heard or why. No medical
-claims, severity, diagnosis, speech types, advice or invented events. Write two
-short sentences, at most 205 characters total, plain ASCII, no heading.
-Use only 'clips' for timing. Include a replay suggestion with ONE timestamp
-copied exactly from allowed_replay_times. All start and end fields are seconds.
-If flagged_clips is zero, start with "No clips were highlighted". If the list of
-allowed_replay_times is empty, omit timestamps. Do not include counts, any other
-numbers or percentages. Return only the report text with no markdown.
+PROMPT = """Write two short sentences to help someone listen back to this particular
+recording. You have predictions only, not audio. The heading, counts, and exact
+play buttons are already on screen. Use plain everyday English and speak directly
+to the listener. Do not repeat the counts or explain the graph.
+Read the ordered clips. sections_seconds groups adjacent marked clips.
+When focus_times has two entries, describe where to listen using BOTH times
+exactly, in order, separated by " to ". Use the actual pattern: is this an
+isolated spot, the start of the recording, a longer stretch, or one of several?
+Then ask an everyday listening question about the ease of moving from one
+sound or word to the next. Use your own words. If comparison is "before" or
+"after", ask how that feels compared with the speech immediately on THAT side.
+If comparison is null, ask about the suggested part alone, with no comparison.
+If focus_times is empty, invite the listener to replay any part where speaking
+felt difficult. Do not give times. Never infer fluency from unchecked clips.
+Use at most 30 words. No filler, no "please", no technical language.
+Never claim to have heard anything, diagnose, label a speech event, rate
+severity or suggest treatment. Never mention data, clusters, model scores,
+windows, thresholds, predictions, or AI. Use no numbers other than the pair.
+No heading or markdown. At most 200 characters. Return just the two sentences.
 """
 
 
 def validate(text, data):
     text = " ".join(text.split()).replace("’", "'").replace("–", "-").replace("—", "-")
-    if not re.fullmatch(r"[A-Za-z0-9 ,.'():;-]{20,210}", text):
+    text = re.sub(r"\b0([01]):(\d\d)\b", r"\1:\2", text)
+    if not re.fullmatch(r"[A-Za-z0-9 ,.'()?:!-]{20,210}", text):
         return None
     if re.search(r"diagnos|sever(?:e|ity)|mild|moderate|disorder|patient|stutter|dysfluen|"
                  r"disfluen|block|repetit|prolong|therap|normal|abnormal|anxiet|"
-                 r"treat|symptom|clinician|medical|syllable|pause|impair|healthy|risk", text, re.I):
+                 r"treat|symptom|clinician|medical|syllable|impair|healthy|risk|"
+                 r"\b(data|clusters?|scores?|model|windows?|thresholds?|predictions?|ai|"
+                 r"highlights?|highlighted|flagged|metrics?|segments?)\b", text, re.I):
         return None
-    times = re.findall(r"\b0:\d\d\b", text)
-    allowed = set(data["allowed_replay_times"])
-    if re.search(r"\d", re.sub(r"\b0:\d\d\b", "", text)) or not set(times) <= allowed:
+    # Reject shifted, incomplete or invented times even if they are in the recording.
+    times = re.findall(r"\b[01]:\d\d\b", text)
+    if times != data["focus_times"] or re.search(r"\d", re.sub(r"\b[01]:\d\d\b", "", text)):
         return None
-    if allowed and not times:
+    if any(side != data["comparison"] for side in re.findall(r"\b(before|after)\b", text.lower())):
         return None
-    negative = re.search(r"\bno (?:clips? (?:were |was |are )?)?(?:highlights?|flags?|flagged)|"
-                         r"\bnone (?:of the clips )?were highlighted", text, re.I)
-    if bool(negative) == bool(data["flagged_clips"]):
+    if not re.search(r"\b(listen|replay|hear|notice|compare|play)\b", text, re.I):
         return None
     return text
 

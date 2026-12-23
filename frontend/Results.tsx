@@ -85,22 +85,30 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
     {research?<Research data={data} seek={play}/>:<>
       <div className="listening">
         <div className="row">
-          <div className="eyebrow"><Headphones/> Stuttering review · {time(guide.duration)}</div>
-          <span className="report-source">{guide.source} summary</span>
+          <h2><Headphones/> Summary</h2>
+          <small>{time(guide.duration)} recording</small>
         </div>
-        <h2 aria-live="polite">{guide.headline}</h2>
+        <p className="finding">{guide.headline}</p>
         <p aria-live="polite">{guide.summary}</p>
-        {pending && <p role="status">Gemini is writing a report from this recording’s results. Your Vaani summary is available now.</p>}
-        {unavailable && <p role="status">Gemini couldn’t provide a report. Your Vaani summary and clips are available.</p>}
-        {report && <small>AI-generated from this recording’s model scores. Check the highlighted clips for accuracy.</small>}
-        <div className="legend">{kinds.map(k=>
-          <span key={k}><i className={k}/>{labels[k]} <b>{guide.counts[k]}</b></span>)}</div>
+        {guide.sections.length>0 && <div className="replay-sections" role="group" aria-label="Replay marked sections">
+          {guide.sections.map((s,i)=>
+            <button key={s.start} className={s===guide.focus?"suggested":""} aria-pressed={active(s)} onClick={()=>play(s.start,s.end)}
+              aria-label={(active(s)?"Stop":"Play")+" section "+(i+1)+", "+range(s)}>
+              {active(s)?<Square/>:<Play/>}
+              <span>{time(s.start)} – {time(s.end)}</span>
+            </button>)}
+        </div>}
+        {guide.explanation && <p className="clip-count">{guide.explanation}</p>}
+        {pending && <small role="status">Preparing your personalized summary…</small>}
+        {unavailable && <small role="status">AI summary unavailable. This guide uses your clip results directly.</small>}
       </div>
       <div className="row chart-title">
         <h3>Speech over time</h3>
         {playing && <button className="text now" onClick={()=>audio.current?.pause()}><Square/> Stop · {range(playing)}</button>}
       </div>
-      <p>Play any bar to hear its clip. Taller bars mean a higher model score. Height does not measure severity.</p>
+      <p>Play a bar to hear one clip. Taller bars show higher scores, which cannot tell you how severe a stutter is.</p>
+      <div className="legend">{kinds.map(k=>
+        <span key={k}><i className={k}/>{labels[k]} <b>{guide.counts[k]}</b></span>)}</div>
       <div className="track" role="group" aria-label="Clip playback">
         {clips.map((s,i)=>{
           const name=(active(s)?"Stop":"Play")+" clip "+(i+1)+", "+range(s)+", "+clipLabel(s)
@@ -123,7 +131,7 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
             <span className={"clip-status "+s.kind}>{clipLabel(s)}</span>
           </button>)}
       </div>
-      <p className="caution">{caution} Discuss any concerns with a speech-language professional.</p>
+      <p className="caution">{report && "AI helped write the listening guide. Check it against the recording. "}{caution} Discuss any concerns with a speech-language professional.</p>
     </>}
   </section>
 }

@@ -44,6 +44,16 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["clips"][-1]["start"], 56)
         self.assertEqual(data["clips"][-1]["score"], .7)
 
+    async def test_sections_match_the_personal_timeline(self):
+        values = [.9 if i in {0,4,8,24,28,32,44,48,52} else .2 for i in range(0,56,2)]
+        data = kit.consume(add(values), 58)
+        self.assertEqual(data["sections_seconds"], [[0,12],[24,36],[44,56]])
+        self.assertEqual(data["focus_times"], ["0:00","0:12"])
+        self.assertEqual(data["comparison"], "after")
+        self.assertIsNone(kit.validate("Listen from 0:00 to 0:12. How about before?", data))
+        end = kit.consume(add([.1]*26+[.9,.5,.9]), 60)
+        self.assertEqual(end["focus_times"], ["0:52","1:00"])
+
     async def test_invalid_input_and_quota(self):
         self.assertIsNone(kit.consume(add([.22]), 60))
         self.assertIsNone(kit.consume(add([None]), 4))
@@ -57,7 +67,10 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
                      "No clips were highlighted at 0:04.", "Review the clip at 4:04.",
                      "An event was found in 100 percent of clips at 0:04.", "<script>0:04</script>"]:
             self.assertIsNone(kit.validate(line, data))
-        text = "The highlight comes near the end. Replay the clip at 0:04."
+        self.assertIsNone(kit.validate("Review the data from 0:04 to 0:08.", data))
+        self.assertIsNone(kit.validate("Listen to the clusters from 0:04 to 0:08.", data))
+        self.assertIsNone(kit.validate("Listen to the audio from 0:04 to 0:12.", data))
+        text = "Listen from 0:04 to 0:08. Does the speaker get stuck on a word?"
         self.assertEqual(kit.validate(text, data), text)
 
     @patch.dict(kit.os.environ, {"GEMINI_API_KEY": "mock"})
@@ -66,8 +79,8 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
         client = connection.return_value
         reply = client.getresponse.return_value
         reply.status = 200
-        for scores, summary in [([.9, .7, .1], "The opening clip is highlighted. Replay it at 0:00."),
-                                ([.1, .7, .2], "No clips were highlighted. Review the clip at 0:04.")]:
+        for scores, summary in [([.9, .7, .1], "Listen from 0:00 to 0:04. How does the next part sound?"),
+                                ([.1, .7, .2], "Listen again to any part where it felt hard to speak.")]:
             ref = add(scores)
             data = kit.consume(ref, 8)
             reply.read.return_value = json.dumps({"candidates": [

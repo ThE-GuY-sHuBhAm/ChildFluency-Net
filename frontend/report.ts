@@ -42,17 +42,24 @@ export async function createReport(guide:Overview) {
     text("Page "+pdf.getPageCount(),width-85,797,10,false,muted)
   }
   frame()
-  text("Stuttering review",left,76,24,true)
-  text("Recording length   "+time(guide.duration)+"     |     "+guide.source+" summary",left,112,12,false,muted)
-  box(left,141,content,98,tint)
-  text(guide.headline,left+17,154,18,true,teal)
-  paragraph(guide.summary,181,left+17,content-34,11)
-  text("Speech over time",left,258,15,true)
-  text("Bar height shows the model score. It does not measure severity.",left,281,11,false,muted)
+  text("Summary",left,73,22,true)
+  text("Recording length   "+time(guide.duration),width-left-135,83,11,false,muted)
+  const sectionTimes=guide.sections.map(s=>time(s.start)+"-"+time(s.end))
+  const titleSize=Math.min(13.5,(content-34)/bold.widthOfTextAtSize(guide.headline,1))
+  box(left,111,content,150,tint)
+  text(guide.headline,left+15,122,titleSize,true,teal)
+  let top=paragraph(guide.summary,148,left+15,content-32,11)
+  if(sectionTimes.length){
+    const times=sectionTimes.length<=8?sectionTimes.join("    "):"See the clips marked Listen again below."
+    top=paragraph("Listen again    "+times,top+4,left+15,content-32,10)
+  }
+  if(guide.explanation)paragraph(guide.explanation,top+5,left+15,content-32,10)
+  text("Speech over time",left,275,15,true)
+  text("Bar height shows the model score. It does not measure severity.",left,297,11,false,muted)
   const step=content/guide.clips.length
   const barWidth=Math.min(45,step*.84)
   guide.clips.forEach((clip,i)=>{
-    const h=barHeight(clip)*.62
+    const h=barHeight(clip)*.52
     box(left+(i+.5)*step-barWidth/2,369-h,barWidth,h,colors[clip.kind])
     if(step>=17)text(String(i+1),left+(i+.5)*step-5,373,9,false,muted)
   })

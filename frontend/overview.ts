@@ -30,34 +30,35 @@ export function overview(data:Result, gemini?:string|null) {
   const skipped=clips.filter(s=>s.kind==="unscored")
   const analyzed=clips.length-skipped.length
   const counts={review:count,clear:analyzed-count,unscored:skipped.length}
-  const headline=!analyzed?"No complete clips scored":
-    count+" of "+analyzed+" analyzed "+(analyzed===1?"clip":"clips")+" highlighted"
-  const first=highlights[0]
-  let run=0, longest=0, runEnd=0
-  for(const clip of clips){
-    run=clip.kind==="review"?run+1:0
-    if(run>longest){longest=run;runEnd=clip.end}
+  // Group only adjacent marked clips. Unscored intervals also break a section.
+  const sections:{start:number;end:number}[]=[]
+  for(const {start,end} of highlights){
+    const previous=sections.at(-1)
+    if(previous?.end===start)previous.end=end
+    else sections.push({start,end})
   }
-  const start=longest>1?runEnd-longest*4:first?.start??0
-  const fallback=longest>1
-    ?"Listen from "+time(start)+" to "+time(runEnd)+", where "+longest+" clips in a row were highlighted."
-    :count?"Start at "+time(start)+" and listen for breaks in the flow of speech."
-    :"Replay the "+time(duration)+" recording to check for moments it may have missed."
-  const early=highlights.filter(s=>s.start<duration/2).length
-  const timing=early===count?"early":early===0?"late":"both"
-  const when={early:"the first half",late:"the second half",both:"both halves"}
-  const fact=!count?"Vaani did not highlight any of the clips it checked.":
-    count===1?"Vaani marked one clip for possible signs of stuttering.":
-    "Highlighted clips start in "+when[timing]+" of the recording."
-  const summary=gemini||(!analyzed?"You can still replay every clip below.":fact+" "+fallback)
-  const source=gemini?"Gemini":"Vaani"
+  const focus=sections.reduce<typeof sections[number]|undefined>((best,s)=>
+    !best||s.end-s.start>best.end-best.start?s:best,undefined)
+  const headline=!analyzed?"There was too little audible speech to check a full clip.":
+    !count?"Vaani found no clear signs of stuttering in the clips it checked.":
+    count===analyzed && analyzed>1?"Vaani marked every clip it checked for possible stuttering.":
+    "Vaani found possible signs of stuttering in "+(sections.length===1?"one part":sections.length+" parts")+" of this recording."
+  const fallback=focus
+    ?"Listen from "+time(focus.start)+" to "+time(focus.end)+". Does the speaker seem to get stuck on a sound or word, or do you hear a natural pause?"
+    :analyzed?"You can still replay any part where speaking felt difficult. Vaani can miss moments of stuttering."
+    :"You can replay the recording or try again closer to the microphone."
+  const summary=gemini||fallback
+  const clipCount=analyzed<2?"":
+    "Vaani marked "+count+" of "+analyzed+" four-second clips."
+  const meaning=count>1?" Several clips can cover the same moment.":""
+  const explanation=clipCount+meaning
   const notes:string[]=[]
   if(skipped.some(s=>s.end-s.start===4))notes.push("Clips marked too quiet have no score.")
-  if(duration%4)notes.push("The last clip is shorter than four seconds. You can replay it, but it has no score.")
+  if(duration%4)notes.push("The last clip is shorter than four seconds. You can listen to it, but Vaani could not check it.")
   if(!count && data.window_scores.some(w=>w.prediction==="SLD" && w.start_sec%4!==0))
     notes.push("Research shows a highlight across a clip boundary. Open that view to hear it.")
   if(Math.abs(data.threshold-.5)>.000001)notes.push("A custom sensitivity setting changed the threshold for highlights.")
-  return {duration,clips,highlights,counts,headline,summary,source,notes}
+  return {duration,clips,highlights,counts,headline,summary,sections,focus,explanation,notes}
 }
 export type Overview = ReturnType<typeof overview>
 export const kinds=["review","clear","unscored"] as const
