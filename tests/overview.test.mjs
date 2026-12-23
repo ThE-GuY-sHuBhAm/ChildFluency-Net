@@ -70,36 +70,23 @@ test("the personal PDF opens and fits a full minute on one page",async()=>{
   }
 })
 
-test("Gemini wording uses the recording's actual run and Vaani handles missing suggestions",async()=>{
+test("the exact new report goes into the guide without changing the actual clips",async()=>{
   const input=sample(22,[0,4,8,12,16],[4,8,12])
   const local=overview(input)
   assert.equal(local.source,"Vaani")
   assert.match(local.summary,/0:04 to 0:16/)
-  const assisted=overview(input,{run:"Replay {count} consecutive clips from {start} to {end}."})
-  assert.equal(assisted.source,"Gemini-assisted")
-  assert.match(assisted.summary,/Replay 3 consecutive clips from 0:04 to 0:16/)
+  const report="Highlights occur in the middle. Start replay at 0:04."
+  const assisted=overview(input,report)
+  assert.equal(assisted.source,"Gemini")
+  assert.equal(assisted.summary,report)
   assert.deepEqual(assisted.clips,local.clips)
   assert.deepEqual(assisted.counts,local.counts)
-  assert.deepEqual(overview(input,{none:"Replay any clip."}),local)
-  assert.deepEqual(overview(input,{run:42}),local)
+  assert.deepEqual(overview(input,null),local)
   assert.equal((await PDFDocument.load(await createReport(assisted))).getPageCount(),1)
 })
-test("no highlights, separated highlights, and skipped clips use the correct replay cues",()=>{
-  const lines={none:"Replay any clip.",single:"Review the highlighted clip at {start}.",
-    all:"Begin with the first highlighted clip at {start}.",
-    separate:"Listen to the first highlighted clip at {start}."}
-  assert.match(overview(sample(8,[0,4]),lines).summary,/Replay any clip/)
-  assert.match(overview(sample(8,[0,4],[4]),lines).summary,/Review the highlighted clip at 0:04/)
-  assert.match(overview(sample(12,[0,8],[0,8]),lines).summary,/Begin with the first/)
-  assert.match(overview(sample(12,[0,4,8],[0,8]),lines).summary,/Listen to the first/)
-  assert.equal(overview(sample(6,[2],[2]),lines).source,"Vaani")
-})
-test("distribution uses actual clip starts, with midpoint starts in the second half",()=>{
+test("fallback distribution uses actual clip starts",()=>{
   const input=starts=>sample(24,[0,4,8,12,16,20],starts)
   assert.match(overview(input([0,8])).summary,/first half/)
   assert.match(overview(input([12,20])).summary,/second half/)
-  const g=overview(input([0,12]),{both:"Highlighted clips begin in both halves."})
-  assert.equal(g.source,"Gemini-assisted")
-  assert.match(g.summary,/begin in both halves/)
-  assert.match(g.summary,/0:00/)
+  assert.match(overview(input([0,12])).summary,/both halves/)
 })

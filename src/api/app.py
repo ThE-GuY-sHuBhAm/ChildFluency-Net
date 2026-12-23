@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.concurrency import run_in_threadpool
@@ -74,7 +74,6 @@ def checkpoint_path():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.model = None
-    app.state.wording = {}
     checkpoint = checkpoint_path()
     if PUBLIC:
         expected = os.environ.get("VAANI_INT8_SHA256") if INT8 else DEMO_SHA256
@@ -90,8 +89,7 @@ async def lifespan(app: FastAPI):
         app.state.info = dict(checkpoint=checkpoint.name, epoch=24, device="cpu", precision="int8",
                               public_demo=True, window_sec=WINDOW_SEC, stride_sec=STRIDE_SEC,
                               target_sr=TARGET_SR, max_seconds=DEMO_SECONDS, max_bytes=DEMO_BYTES,
-                              max_recording_seconds=60)
-        report_wording.prepare(app.state)
+                              max_recording_seconds=60, gemini_reports=report_wording.enabled())
         try:
             yield
         finally:
@@ -171,10 +169,33 @@ def model_info():
     return app.state.info
 
 
-@app.get("/report/wording")
-async def report_suggestions():
-    # Static across sessions. This endpoint never invokes the provider.
-    return {"suggestions": getattr(app.state, "wording", {})}
+def wants_report(request: Request):
+    return (INT8 and report_wording.enabled() and
+            request.headers.get("x-vaani-report") == report_wording.CONSENT and
+            request.headers.get("x-vaani-consent") == "adult-sample")
+
+
+class ReportRequest(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
+    reference: str
+    duration_seconds: float
+
+
+@app.post("/report")
+async def recording_report(request: Request, body: ReportRequest):
+    if not wants_report(request):
+        raise HTTPException(403, "Gemini reports require separate consent for an eligible test sample.")
+    data = report_wording.consume(body.reference, body.duration_seconds)
+    if not data:
+        raise HTTPException(422, "Missing, expired or incomplete analysis.")
+    if not report_wording.within_quota():
+        raise HTTPException(429, "Report limit reached. Use the Vaani summary.")
+    try:
+        async with asyncio.timeout(16):
+            summary = await asyncio.to_thread(report_wording.generate, data)
+    except Exception:
+        summary = None
+    return {"summary": summary}
 
 
 class WindowScore(BaseModel):
@@ -296,7 +317,7 @@ def predict(file: UploadFile = File(...), threshold: float = Query(0.5, ge=0, le
         busy.release()
 
 
-async def demo_predict(request: Request, threshold: float = Query(0.5, ge=0, le=1)):
+async def demo_predict(request: Request, response: Response, threshold: float = Query(0.5, ge=0, le=1)):
     # The browser sends only mono 16 kHz signed PCM. No multipart parser,
     # filename, container metadata or server-side media decoder on this route.
     if request.headers.get("content-type") != "application/octet-stream":
@@ -322,7 +343,21 @@ async def demo_predict(request: Request, threshold: float = Query(0.5, ge=0, le=
         if len(payload) % 2 or len(payload) < 2 * TARGET_SR * WINDOW_SEC:
             raise HTTPException(422, f"Use 4 to {DEMO_SECONDS} seconds of audio.")
         audio = np.frombuffer(payload, dtype="<i2").astype(np.float32) / 32768.0
-        return await run_in_threadpool(analyze, audio, "sample", threshold, True, started)
+        def remember(windows, headers):
+            if wants_report(request):
+                ref = report_wording.extend(request.headers.get("x-vaani-reference"),
+                                            threshold, len(audio) / TARGET_SR, windows)
+                if ref:
+                    headers["X-Vaani-Reference"] = ref
+
+        try:
+            result = await run_in_threadpool(analyze, audio, "sample", threshold, True, started)
+        except HTTPException as exc:
+            if exc.headers and exc.headers.get("X-Vaani-Silence") == "1":
+                remember([], exc.headers)
+            raise
+        remember(result["window_scores"], response.headers)
+        return result
     except TimeoutError:
         raise HTTPException(408, "Upload timed out. Try a shorter clip.")
     finally:

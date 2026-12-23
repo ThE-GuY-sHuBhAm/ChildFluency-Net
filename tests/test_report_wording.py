@@ -1,52 +1,101 @@
-"""Offline tests. Only synthetic templates and a mock HTTPS client are used."""
+"""Offline checks of the report boundary. Uses only synthetic scores."""
 import json
-import unittest
 from types import SimpleNamespace
+import unittest
 from unittest.mock import patch
 
 from src.api import report_wording as kit
 
 
-class ReportWordingTests(unittest.TestCase):
-    def test_missing_key(self):
-        with patch.dict(kit.os.environ, {"GEMINI_API_KEY": ""}), patch.object(kit, "Thread") as worker:
-            state = SimpleNamespace()
-            kit.prepare(state)
-            worker.assert_not_called()
-            self.assertEqual(state.wording, {})
+def add(scores, previous=None, threshold=.5):
+    windows = [SimpleNamespace(start_sec=i*2, sld_prob=v) for i, v in enumerate(scores) if v is not None]
+    return kit.extend(previous, threshold, len(scores)*2+2, windows)
 
-    def test_rendering_constraints(self):
-        self.assertTrue(kit.valid_line("early", "Highlighted clips start in the first half."))
-        self.assertFalse(kit.valid_line("early", "Highlighted clips start in the second half."))
-        self.assertTrue(kit.valid_line("run", "Listen to {count} consecutive clips from {start} to {end}."))
-        self.assertTrue(kit.valid_line("single", "Replay the single highlighted clip at {start}."))
-        for line in ["Replay {count} clips.", "Listen to {count} consecutive clips from {end} to {start}.",
-                     "Listen to {count} severe consecutive clips from {start} to {end}.",
-                     "Review 5 clips.", "<b>Replay</b>", None]:
-            self.assertFalse(kit.valid_line("run", line))
-        self.assertFalse(kit.valid_line("none", "Replay any highlighted clip."))
 
+class ReportTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        kit._pending.clear()
+        kit._recent.clear()
+
+    async def test_quiet_chunk_partial_tail_and_one_time_references(self):
+        a = add([.8, .6, .1])
+        b = add([None, None, None], a)
+        self.assertIsNone(kit.consume(a, 8))
+        data = kit.consume(b, 15.5)
+        self.assertIsNone(kit.consume(b, 15.5))
+        self.assertEqual(data["total_clips"], 4)
+        self.assertEqual(data["flagged_clips"], 1)
+        self.assertEqual(data["analyzed_clips"], 2)
+        self.assertEqual([s["score"] for s in data["clips"]], [.8, .1, None, None])
+        self.assertEqual([s["status"] for s in data["clips"]],
+                         ["highlighted", "below_threshold", "quiet", "too_short"])
+        self.assertEqual(data["clips"][-1]["end"], 15.5)
+        self.assertEqual([s["start"] for s in data["overlapping_windows"]], [2, 6, 10])
+
+    async def test_full_minute_and_interleaved_recordings(self):
+        a, b = None, add([.3])
+        for _ in range(9):
+            a = add([.8, .45, .2], a)
+        a = add([.4, .7], a)
+        self.assertEqual(kit.consume(b, 4)["flagged_clips"], 0)
+        data = kit.consume(a, 60)
+        self.assertEqual(len(data["clips"]), 15)
+        self.assertEqual(len(data["overlapping_windows"]), 14)
+        self.assertEqual(data["clips"][-1]["start"], 56)
+        self.assertEqual(data["clips"][-1]["score"], .7)
+
+    async def test_invalid_input_and_quota(self):
+        self.assertIsNone(kit.consume(add([.22]), 60))
+        self.assertIsNone(kit.consume(add([None]), 4))
+        self.assertIsNone(add([.4], add([.7]), .6))
+        self.assertIsNone(add([.4], "expired"))
+        self.assertEqual([kit.within_quota() for _ in range(4)], [True, True, True, False])
+
+    async def test_untrusted_report(self):
+        data = kit.consume(add([.1, .3, .9]), 8)
+        for line in ["Review the clip at 0:00.", "Severe stuttering starts at 0:04.",
+                     "No clips were highlighted at 0:04.", "Review the clip at 4:04.",
+                     "An event was found in 100 percent of clips at 0:04.", "<script>0:04</script>"]:
+            self.assertIsNone(kit.validate(line, data))
+        text = "The highlight comes near the end. Replay the clip at 0:04."
+        self.assertEqual(kit.validate(text, data), text)
+
+    @patch.dict(kit.os.environ, {"GEMINI_API_KEY": "mock"})
     @patch.object(kit, "HTTPSConnection")
-    def test_provider_failure_and_partial_response(self, connection):
+    async def test_actual_ordered_predictions_in_each_request(self, connection):
         client = connection.return_value
         reply = client.getresponse.return_value
-        reply.status = 429
-        self.assertEqual(kit.generate("mock"), {})
         reply.status = 200
-        for data in [b'{}', b'not json', b'{"candidates":[{"finishReason":"SAFETY"}]}']:
-            reply.read.return_value = data
-            self.assertEqual(kit.generate("mock"), {})
-        sample = {"none": "Replay any clip at your own pace.", "single": "Review the wrong time."}
-        reply.read.return_value = json.dumps({"candidates": [
-            {"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(sample)}]}}
-        ]}).encode()
-        self.assertEqual(kit.generate("mock"), {"none": sample["none"]})
-        client.getresponse.side_effect = TimeoutError("network failure")
-        self.assertEqual(kit.generate("mock"), {})
-        self.assertEqual(client.close.call_count, 6)
-        # No key in the URL or prompt. Only constant text can reach Gemini.
-        for call in client.request.call_args_list:
-            self.assertNotIn("mock", call.args[1])
-            content = json.loads(call.kwargs["body"])["contents"]
-            self.assertEqual(content, [{"parts": [{"text": kit.PROMPT}]}])
-            self.assertEqual(call.kwargs["headers"]["x-goog-api-key"], "mock")
+        for scores, summary in [([.9, .7, .1], "The opening clip is highlighted. Replay it at 0:00."),
+                                ([.1, .7, .2], "No clips were highlighted. Review the clip at 0:04.")]:
+            ref = add(scores)
+            data = kit.consume(ref, 8)
+            reply.read.return_value = json.dumps({"candidates": [
+                {"finishReason":"STOP","content":{"parts":[{"text":summary}]}}
+            ]}).encode()
+            self.assertEqual(kit.generate(data), summary)
+            body = client.request.call_args.kwargs["body"].decode()
+            self.assertNotIn(ref, body)
+            packet = json.loads(json.loads(body)["contents"][0]["parts"][1]["text"])
+            self.assertEqual(packet, data)
+            self.assertEqual([s["score"] for s in packet["clips"]], scores[::2])
+            self.assertEqual(packet["overlapping_windows"][0]["score"], scores[1])
+            self.assertTrue(set(packet).isdisjoint({"filename", "audio", "reference", "name"}))
+        self.assertEqual(client.request.call_count, 2)
+
+    @patch.object(kit, "HTTPSConnection")
+    async def test_failure_fallback(self, connection):
+        data = kit.consume(add([.2]), 4)
+        with patch.dict(kit.os.environ, {"GEMINI_API_KEY": ""}):
+            self.assertIsNone(kit.generate(data))
+            connection.assert_not_called()
+        with patch.dict(kit.os.environ, {"GEMINI_API_KEY": "mock"}):
+            reply = connection.return_value.getresponse.return_value
+            reply.status = 429
+            self.assertIsNone(kit.generate(data))
+            reply.status = 200
+            for body in [b'not json', b'{"candidates":[{"finishReason":"SAFETY"}]}']:
+                reply.read.return_value = body
+                self.assertIsNone(kit.generate(data))
+            connection.return_value.getresponse.side_effect = TimeoutError()
+            self.assertIsNone(kit.generate(data))

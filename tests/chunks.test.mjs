@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { analyzeDemo } from "../frontend/chunks.ts"
+import { analyzeDemo, requestReport } from "../frontend/chunks.ts"
 
 const pcm = seconds => new ArrayBuffer(seconds*32000)
 const run = (seconds, report=()=>{}, signal=new AbortController().signal) =>
@@ -70,4 +70,36 @@ test("quota waits and retries the same chunk, cancellation stops further request
   assert.deepEqual(states,[false,true,false])
   await assert.rejects(run(60,p=>{if(p.done===3)task.abort()},task.signal),{name:"AbortError"})
   assert.equal(count,3)
+})
+
+test("no opt-in means no reference or report request",async t=>{
+  const fetch=t.mock.method(globalThis,"fetch",async(_,options)=>{
+    assert.equal(options.headers["X-Vaani-Report"],undefined)
+    return reply(0,4)
+  })
+  const result=await run(4)
+  assert.equal(result.reportReference,undefined)
+  assert.equal(await requestReport(result,new AbortController().signal),null)
+  assert.equal(fetch.mock.callCount(),1)
+})
+test("opt-in joins chunks in sequence and sends only the final reference and duration",async t=>{
+  let count=0
+  const signal=new AbortController().signal
+  t.mock.method(globalThis,"fetch",async(url,{headers,body})=>{
+    assert.equal(headers["X-Vaani-Report"],"adult-nonsensitive-research")
+    if(url==="/report"){
+      assert.deepEqual(JSON.parse(body),{reference:"ref3",duration_seconds:20})
+      return Response.json({summary:"The opening clip is highlighted. Replay at 0:00."})
+    }
+    assert.equal(headers["X-Vaani-Reference"],count?"ref"+count:undefined)
+    count++
+    const r=count===2?new Response(null,{status:422,headers:{"X-Vaani-Silence":"1"}}):reply(0,8)
+    r.headers.set("X-Vaani-Reference","ref"+count)
+    return r
+  })
+  const result=await analyzeDemo(pcm(20),8,.5,signal,()=>{},true)
+  assert.equal(result.reportReference,"ref3")
+  assert.match(await requestReport(result,signal),/0:00/)
+  globalThis.fetch.mock.mockImplementation(async()=>new Response(null,{status:503}))
+  assert.equal(await requestReport(result,signal),null)
 })

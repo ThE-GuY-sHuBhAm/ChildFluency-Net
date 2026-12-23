@@ -10,7 +10,7 @@ import mark from "./vaani.svg"
 import "./style.css"
 import { analyzeDemo, type Result, type Progress } from "./chunks"
 
-type Info = {device: string; epoch: number; public_demo: boolean; precision?:string; max_seconds:number; max_recording_seconds?:number}
+type Info = {device: string; epoch: number; public_demo: boolean; precision?:string; max_seconds:number; max_recording_seconds?:number; gemini_reports?:boolean}
 const formats = ".wav,.mp3,.flac,.m4a,.ogg,.webm,.aac,.mp4"
 
 async function demoAudio(file:File, limit:number, autoStopped:boolean) {
@@ -87,6 +87,7 @@ function Waveform({file}:{file:File}) {
 function App() {
   const [info,setInfo]=useState<Info|null>(null)
   const [consent,setConsent]=useState(false)
+  const [gemini,setGemini]=useState(false)
   const demo = info?.public_demo ?? !["127.0.0.1","localhost","[::1]"].includes(location.hostname)
   const secondsLimit = info?.max_recording_seconds ?? info?.max_seconds ?? (demo?60:300)
   const fileLimit = demo?16:50
@@ -131,7 +132,7 @@ function App() {
   },[file])
   function choose(f?:File, stoppedAtLimit=false) {
     autoStopped.current=stoppedAtLimit
-    setError("");setData(null);setFile(null);setConsent(false)
+    setError("");setData(null);setFile(null);setConsent(false);setGemini(false)
     if(!f)return
     if(f.size>fileLimit*1024*1024)return setError("Choose a file up to "+fileLimit+" MiB.")
     if(!f.size)return setError("This file is empty.")
@@ -183,7 +184,7 @@ function App() {
         let pcm:ArrayBuffer
         try{pcm=await demoAudio(file,secondsLimit,autoStopped.current)}
         catch(e){setError(e instanceof RangeError?e.message:"This browser could not decode the clip. Try WAV.");return}
-        setData(await analyzeDemo(pcm,info.max_seconds,threshold,task.signal,setProgress))
+        setData(await analyzeDemo(pcm,info.max_seconds,threshold,task.signal,setProgress,gemini && info.gemini_reports===true))
       } else {
         const form=new FormData()
         form.append("file",file)
@@ -251,6 +252,15 @@ function App() {
             <input type="checkbox" disabled={busy} checked={consent} onChange={e=>setConsent(e.target.checked)}/>
             I am 18 or older and have permission to send this adult voice sample to Vaani’s server for non-clinical research.
           </label>}
+          {demo && info?.gemini_reports && file && <div className="gemini-choice">
+            <label className="consent">
+              <input type="checkbox" disabled={busy} checked={gemini} onChange={e=>setGemini(e.target.checked)}/>
+              <span><strong>Generate a Gemini report for this recording</strong><br/>
+                I confirm this is a non-sensitive adult research sample and agree to share its model scores, flags, timing and threshold with Google.</span>
+            </label>
+            <p>Optional. No audio or filename is sent to Google. Free-tier data may be reviewed by people and used to improve Google products. Exclude patient, personal and confidential data.</p>
+            <p>For professional research in <a href="https://aistudio.google.com/docs/available-regions" target="_blank" rel="noreferrer">eligible regions</a> outside the EEA, UK and Switzerland. Leave unchecked for a Vaani-only report.</p>
+          </div>}
           {progress && <div className="progress" role="status">
             <div className="row"><strong>{Math.floor(100*progress.done/progress.total)}% complete</strong>
               <button className="text" onClick={()=>controller.current?.abort()}>Cancel</button></div>
@@ -273,7 +283,7 @@ function App() {
       {page==="About"?<>
         <p>Vaani explores how acoustic patterns and linguistic context relate to disfluency.</p>
         <p>Vaani uses a trained WavLM-Large model with fixed linguistic inputs. It does not transcribe speech or save recordings.</p>
-        {demo && <p>Gemini can draft general replay suggestions using fictional examples. Vaani selects a suggestion and adds your timestamps in this browser. Google receives no audio, names, scores or results from your session. If a suggestion is unavailable, Vaani writes the summary.</p>}
+        {demo && <p>With your separate permission, Gemini writes a new summary from this recording’s predictions. Google receives clip and overlapping window scores, timing, highlights and the threshold. Vaani sends no audio or filename to Google. Generated text can be wrong. Check the clips yourself.</p>}
         {!demo && <a className="text" href="/docs" target="_blank" rel="noreferrer">Local API documentation <ArrowUpRight/></a>}
       </>:page==="Research"?<>
         <p>Training starts with SEP-28k speech clips. The second stage uses time-aligned annotations from 23 UCLASS recordings by 20 speakers, including adults.</p>

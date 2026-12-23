@@ -14,6 +14,10 @@ header{background:white;border-bottom:1px solid var(--line)}
 .top{display:flex;align-items:center;height:78px;gap:65px}
 .brand{gap:10px;font-size:28px;font-weight:850;letter-spacing:-1.3px}
 .consent{display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:1.55;margin:0 0 18px}
+.gemini-choice{background:#f3f8f8;border-radius:12px;padding:14px;margin:0 0 18px}
+.gemini-choice .consent{margin-bottom:6px}
+.gemini-choice p{margin:6px 0 0 28px;font-size:12px;line-height:1.55;color:#405c66}
+.gemini-choice a{color:var(--green);text-decoration:underline}
 .consent input{accent-color:var(--green);width:18px;height:18px;flex:none}
 .print-name{display:none}
 nav{display:flex;align-self:stretch;gap:34px;font-size:14px;color:var(--muted)}
@@ -168,7 +172,7 @@ dialog p,dialog a{margin-top:16px}
   .layout,.result-nav,.now{display:none!important}
   .track button,.listen{display:flex!important;print-color-adjust:exact}
   .legend i,.listening,.track span,.clip-status{print-color-adjust:exact}
-  .print-name{display:inline}.consent{display:none}
+  .print-name{display:inline}.consent,.gemini-choice{display:none}
   header,.intro,aside,.tabs,details,.limits,.primary,audio,button:not(.timeline button),.preview small{display:none}
   .drop,.card{min-height:0;border:none;padding:0}
   .wrap{width:100%}.timeline button{min-width:0;padding:0 1px}

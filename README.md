@@ -34,9 +34,11 @@ The default branch, `main`, contains the web app and the ChildFluency-Net resear
 
 The Personal report and PDF use the same summary. Vaani calculates which clips were highlighted, how many were scored and where to start replay. The longest consecutive run takes priority. A single highlight or separated highlights point to the first highlighted clip. Quiet or incomplete clips stay outside the count.
 
-In the adult INT8 research demo, a server with `GEMINI_API_KEY` makes one background request to Gemini 3.1 Flash-Lite on startup for timing descriptions and playback suggestions based on fictional examples. Vaani compares clip starts to the recording midpoint to select a description. The prompt is fixed. Google receives no recording, filenames, user results or timestamps. The server checks the returned phrases and keeps accepted wording in memory. The browser selects a phrase and inserts the real timestamps. **Gemini-assisted** identifies reports that use this wording.
+In the adult INT8 demo, select **Generate a Gemini report for this recording** before analysis to request a fresh report. It is off by default and resets when the recording changes. With consent, the server sends Gemini 3.1 Flash-Lite the actual duration, threshold, clip counts, clip timings, scores, flags, permissible replay times and separate overlapping research windows. Quiet and incomplete clips have null scores. The request excludes the audio, original filename, reference and user identifiers. There is no startup request or shared report cache.
 
-A missing key, quota limit, provider error or rejected suggestion leaves the personalized **Vaani** summary in place. A server restart refreshes the wording. Analysis, replay and exports work independently. This feature is for adult research demonstrations only. See [Google’s Gemini API terms](https://aistudio.google.com/docs/terms).
+Use only non-sensitive adult test samples for professional, non-clinical research in [supported regions](https://aistudio.google.com/docs/available-regions) outside the EEA, UK and Switzerland. Google may use free-tier inputs and outputs for product improvement and human review. Exclude patient data, confidential information and personal information. Read [Google’s Gemini API terms](https://aistudio.google.com/docs/terms).
+
+The **Vaani** summary is available immediately. When a Gemini response passes format, timestamp and content checks, the Personal view and subsequent PDF downloads use it. These checks cannot guarantee accurate interpretations. Review the original clips. Missing consent or key, quota limits, expired results, errors and invalid responses leave the Vaani summary in place.
 
 ## Architecture
 
@@ -53,7 +55,9 @@ flowchart TB
         H --> I["ONNX Runtime on CPU"]
         J["Verify private INT8 archive"] --> I
     end
-    L["Optional Gemini suggestions from fictional examples"] -->|Validated wording| E
+    I -->|Opt-in numeric results| L["One-time recording reference"]
+    L -->|POST /report| M["Gemini summary from ordered scores"]
+    M -->|Checked report| E
     C -->|POST /predict| G
     I -->|JSON scores| D
     K["Local file or pinned private model"] --> J
@@ -80,7 +84,7 @@ The web application uses the following entry points.
 | `frontend/overview.ts`, `frontend/Results.tsx`, `frontend/report.ts` | Four-second clips, playback, research details and exports |
 | `frontend/package.json`, `frontend/package-lock.json` | Build script and locked frontend dependencies |
 | `src/api/app.py` | Startup, model verification, HTTP routes, window selection and static serving |
-| `src/api/report_wording.py` | Optional server-side generation and validation of playback suggestions |
+| `src/api/report_wording.py` | Assemble recording scores, request a Gemini report and check the response |
 | `src/api/int8.py` | Archive layout checks and sequential ONNX inference |
 | `params.yaml`, `requirements_int8.txt` | Audio parameters and pinned Python runtime dependencies |
 | `tests/`, `scripts/check_vaani_demo.py` | Client tests and a local generated-tone smoke test |
@@ -164,7 +168,7 @@ The table covers the INT8 runtime. Set values in the process environment or the 
 | --- | --- | --- |
 | `VAANI_PUBLIC_DEMO` | Required, set by the image | `1` enables the consent-protected PCM route and demo limits. |
 | `VAANI_INT8` | Required, set by the image | `1` selects the CPU archive loader. The demo image omits the PyTorch research stack. |
-| `GEMINI_API_KEY` | Optional | Server-only key for Gemini playback suggestions in the INT8 demo. Keep it out of the frontend and Git. |
+| `GEMINI_API_KEY` | Optional | Server-only key for per-recording Gemini reports in the INT8 demo. Keep it out of the frontend and Git. |
 | `VAANI_INT8_SHA256` | Required | Expected SHA-256 of the trusted ZIP. The server checks it at startup. |
 | `VAANI_DEMO_SECONDS` | Set to `8` to match the live profile | Maximum seconds per request. Accepted range is 4–30, with an application default of 30. |
 | `DISFLUENCY_CHECKPOINT` | Local path override | Path to the archive. The default is `models/vaani-int8.zip` under the application root. An existing local file takes priority. |
@@ -182,9 +186,15 @@ The web demo serves the UI and API on the same origin. Interactive OpenAPI docum
 | GET | `/` | Compiled web interface when the frontend build exists |
 | GET | `/health` | Process status, model-loaded flag and device |
 | GET | `/ready` | Health response when loaded, otherwise HTTP 503 |
-| GET | `/report/wording` | Cached replay suggestions. An empty `suggestions` object selects Vaani’s built-in summary. No input or external call. |
+| POST | `/report` | Opt-in Gemini report for a completed recording. Returns `summary` as text or null on provider failure. |
 | GET | `/model/info` | Model metadata, sample rate, window and stride, request and recording limits |
 | POST | `/predict?threshold=0.5` | Scores for one PCM request. Optional threshold ranges from 0 to 1 inclusive. |
+
+### Report contract
+
+For eligible opt-in requests only, send `X-Vaani-Report: adult-nonsensitive-research` and `X-Vaani-Consent: adult-sample` on each prediction and the final report request. Forward the returned `X-Vaani-Reference` header on the next prediction, including after a silent chunk. The single worker keeps only the threshold and numerical scores in memory behind a rotating random reference. It expires after 15 minutes of inactivity or when consumed.
+
+Once all chunks are complete, POST JSON with `reference` (the last reference) and `duration_seconds` (the decoded recording length) to `/report`. The server accepts no client prompt or score array. It consumes the reference once, checks the window count and sends one provider request. The shared limit is three report requests per minute. Missing consent or configuration returns 403, incomplete or expired analyses return 422 and throttling returns 429.
 
 ### Prediction contract
 
@@ -208,7 +218,7 @@ Use [Dockerfile.int8](Dockerfile.int8) and the [service configuration](render.ya
 1. Confirm permission to serve the model. For remote retrieval, store `vaani-int8.zip` at the root of a private Hugging Face model repository. Record the trusted archive digest and immutable model revision.
 2. Connect `main` as a Docker web service with build context `.`, Dockerfile `./Dockerfile.int8` and health check `/ready`. The Blueprint specifies one free instance with automatic deployments disabled.
 3. Set the three remote retrieval variables and `VAANI_INT8_SHA256` in Render. Confirm both mode flags are `1` and `VAANI_DEMO_SECONDS` is `8`. The image builds the client first, then runs a single non-root Uvicorn worker.
-4. To enable optional Gemini wording, add `GEMINI_API_KEY` to the service environment before deploying. Check `/report/wording` after startup. The server never exposes the key.
+4. To enable optional Gemini reports, add `GEMINI_API_KEY` to the service environment before deploying. Confirm `gemini_reports` is true in `/model/info`. The server never exposes the key.
 5. After deployment, check `/ready` and `/model/info` on your service URL. Expect `precision` to be `int8`, `max_seconds` to be `8` and `max_recording_seconds` to be `60` for this profile. The hosted demo exposes [readiness](https://vaani-web-3050.onrender.com/ready) and [model metadata](https://vaani-web-3050.onrender.com/model/info) for comparison.
 
 ## Operational limits

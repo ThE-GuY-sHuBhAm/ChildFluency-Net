@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from "react"
 import { BookOpen, ChartColumn, Download, Headphones, Play, Printer, Square } from "lucide-react"
-import type { Result } from "./chunks"
-import { barHeight, caution, clipLabel, kinds, labels, overview, range, time, type Span, type Suggestions } from "./overview"
+import { requestReport, type Result } from "./chunks"
+import { barHeight, caution, clipLabel, kinds, labels, overview, range, time, type Span } from "./overview"
 
 const pct = (n:number) => (n*100).toFixed(1)+"%"
 function save(blob:Blob,name:string) {
@@ -13,21 +13,21 @@ function save(blob:Blob,name:string) {
 }
 
 export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioElement|null>}) {
-  const [suggestions,setSuggestions]=useState<Suggestions>({})
+  const [report,setReport]=useState<string|null|undefined>(undefined)
   useEffect(()=>{
+    if(!data.reportReference)return
     const controller=new AbortController()
-    const timer=setTimeout(()=>controller.abort(),3000)
-    // The personalized guide already works while this static copy loads.
-    fetch("/report/wording",{signal:controller.signal})
-      .then(r=>r.ok?r.json():null)
-      .then(body=>{
-        if(!controller.signal.aborted && body?.suggestions)setSuggestions(body.suggestions)
-      })
-      .catch(()=>{ /* Offline or invalid JSON keeps the Vaani guide. */ })
-      .finally(()=>clearTimeout(timer))
-    return ()=>{clearTimeout(timer);controller.abort()}
-  },[])
-  const guide=useMemo(()=>overview(data,suggestions),[data,suggestions])
+    let current=true
+    // A reference is single use. Skip a mount immediately cleaned up by React.
+    const start=setTimeout(()=>{
+      requestReport(data,controller.signal).then(summary=>{if(current)setReport(summary)})
+    },0)
+    const timer=setTimeout(()=>controller.abort(),20000)
+    return ()=>{current=false;clearTimeout(start);clearTimeout(timer);controller.abort()}
+  },[data])
+  const pending=!!data.reportReference && report===undefined
+  const unavailable=data.reportReference===null || report===null
+  const guide=useMemo(()=>overview(data,report),[data,report])
   const [research,setResearch]=useState(false)
   const [playing,setPlaying]=useState<{start:number;end:number}|null>(null)
   const [error,setError]=useState("")
@@ -89,7 +89,10 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
           <span className="report-source">{guide.source} summary</span>
         </div>
         <h2 aria-live="polite">{guide.headline}</h2>
-        <p>{guide.summary}</p>
+        <p aria-live="polite">{guide.summary}</p>
+        {pending && <p role="status">Gemini is writing a report from this recording’s results. Your Vaani summary is available now.</p>}
+        {unavailable && <p role="status">Gemini couldn’t provide a report. Your Vaani summary and clips are available.</p>}
+        {report && <small>AI-generated from this recording’s model scores. Check the highlighted clips for accuracy.</small>}
         <div className="legend">{kinds.map(k=>
           <span key={k}><i className={k}/>{labels[k]} <b>{guide.counts[k]}</b></span>)}</div>
       </div>

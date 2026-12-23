@@ -11,9 +11,7 @@ export const range = (s:Pick<Span,"start"|"end">) => time(s.start)===time(s.end)
   ? "Under 0.1 s at "+time(s.start) : time(s.start)+" - "+time(s.end)
 export const caution = "Vaani can miss speech patterns or highlight ordinary pauses. This research tool cannot diagnose stuttering or tell you how severe it is."
 
-export type Suggestions = Partial<Record<"none"|"single"|"separate"|"run"|"all"|"early"|"late"|"both",string>>
-
-export function overview(data:Result, suggestions:Suggestions={}) {
+export function overview(data:Result, gemini?:string|null) {
   const duration=data.duration_sec
   // Use only scores for the exact clip. Offset windows remain in Research.
   const windows=new Map(data.window_scores.map(w=>[w.start_sec,w]))
@@ -40,29 +38,19 @@ export function overview(data:Result, suggestions:Suggestions={}) {
     run=clip.kind==="review"?run+1:0
     if(run>longest){longest=run;runEnd=clip.end}
   }
-  // Only Vaani selects a pattern and inserts facts. The provider has no
-  // access to these inputs, nor to the request that produced the prediction.
-  const pattern=!count?"none":count===1?"single":longest>1?"run":
-    count===analyzed?"all":"separate"
   const start=longest>1?runEnd-longest*4:first?.start??0
   const fallback=longest>1
     ?"Listen from "+time(start)+" to "+time(runEnd)+", where "+longest+" clips in a row were highlighted."
     :count?"Start at "+time(start)+" and listen for breaks in the flow of speech."
     :"Replay the "+time(duration)+" recording to check for moments it may have missed."
-  const template=analyzed?suggestions[pattern]:undefined
-  const cue=typeof template==="string" && template.length>0 && template.length<=101
-    ?template.replace("{count}",String(longest)).replace("{start}",time(start)).replace("{end}",time(runEnd))
-    :""
   const early=highlights.filter(s=>s.start<duration/2).length
   const timing=early===count?"early":early===0?"late":"both"
   const when={early:"the first half",late:"the second half",both:"both halves"}
-  const observation=count>1?suggestions[timing]:undefined
-  const timingLine=typeof observation==="string" && observation.length<=70?observation:""
   const fact=!count?"Vaani did not highlight any of the clips it checked.":
     count===1?"Vaani marked one clip for possible signs of stuttering.":
-    timingLine||"Highlighted clips start in "+when[timing]+" of the recording."
-  const summary=!analyzed?"You can still replay every clip below.":fact+" "+(cue||fallback)
-  const source=cue||timingLine?"Gemini-assisted":"Vaani"
+    "Highlighted clips start in "+when[timing]+" of the recording."
+  const summary=gemini||(!analyzed?"You can still replay every clip below.":fact+" "+fallback)
+  const source=gemini?"Gemini":"Vaani"
   const notes:string[]=[]
   if(skipped.some(s=>s.end-s.start===4))notes.push("Clips marked too quiet have no score.")
   if(duration%4)notes.push("The last clip is shorter than four seconds. You can replay it, but it has no score.")

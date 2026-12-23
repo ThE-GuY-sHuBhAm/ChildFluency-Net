@@ -46,7 +46,7 @@ export async function createReport(guide:Overview) {
   text("Recording length   "+time(guide.duration)+"     |     "+guide.source+" summary",left,112,12,false,muted)
   box(left,141,content,98,tint)
   text(guide.headline,left+17,154,18,true,teal)
-  paragraph(guide.summary,184,left+17,content-34)
+  paragraph(guide.summary,181,left+17,content-34,11)
   text("Speech over time",left,258,15,true)
   text("Bar height shows the model score. It does not measure severity.",left,281,11,false,muted)
   const step=content/guide.clips.length
