@@ -37,18 +37,17 @@ function Guide({more,demo}:{more:()=>void;demo:boolean}) {
     <div className="guide">
       <div className="eyebrow"><AudioLines size={18}/> Analysis guide</div>
       <h2>How it works</h2>
-      <p>The model checks four seconds of speech at a time, moving forward two seconds with each step.</p>
-      <svg className="diagram" viewBox="0 0 308 116" role="img" aria-label="Two overlapping four-second windows covering six seconds of audio">
-        <rect x="5" y="9" width="199" height="69" rx="9" fill="#5bd9bc" fillOpacity=".10" stroke="#79e7c6"/>
-        <rect x="104" y="20" width="199" height="69" rx="9" fill="#b6b7ff" fillOpacity=".09" stroke="#c0bcff" strokeDasharray="4 3"/>
+      <p>Vaani divides your recording into four-second clips. Replay any clip to listen for possible signs of stuttering.</p>
+      <svg className="diagram" viewBox="0 0 308 116" role="img" aria-label="Three consecutive four-second clips covering twelve seconds of audio">
+        {[0,1,2].map(i=><rect key={i} x={6+99*i} y="13" width="96" height="72" rx="9" fill="#5bd9bc" fillOpacity=".10" stroke={i===1?"#ffbf6b":"#79e7c6"}/>)}
         {Array.from({length:73},(_,i)=>{
           const g = (x:number,s:number)=>Math.exp(-(((i-x)/s)**2))
           const h = 3+(g(12,6)*39+g(26,4)*20+g(38,5)*41+g(54,7)*25+g(64,3)*34)*(.42+.58*Math.sin(i*5.1)**2)
           return <rect key={i} x={10+i*4} y={49-h/2} height={h} width="2.4" rx="1.2" fill={i<24?"#80e6c9":i<49?"#ebfffa":"#cac6ff"}/>
         })}
-        {[0,2,4,6].map((n,i)=><text key={i} x={6+99*i} y="110" textAnchor={i===0?"start":i===3?"end":"middle"} fill="#d3e5e6" fontSize="11">{n}s</text>)}
+        {[0,4,8,12].map((n,i)=><text key={i} x={6+99*i} y="110" textAnchor={i===0?"start":i===3?"end":"middle"} fill="#d3e5e6" fontSize="11">{n}s</text>)}
       </svg>
-      <p>Vaani groups nearby highlights so you can listen again. Open the Research view for detailed scores.</p>
+      <p>Amber marks clips to review. Open Research for detailed scores and overlapping windows.</p>
       <button className="link" onClick={more}>Understand the results <ArrowUpRight size={16}/></button>
     </div>
     <div className="privacy"><ShieldCheck size={23}/><div><strong>{demo?"Before you share":"Private by design"}</strong>
@@ -281,8 +280,8 @@ function App() {
         {info?.precision==="int8"&&<p>This demo uses an experimental quantized copy. Individual scores and flags can differ from the original.</p>}
         <p>Most validation windows contained disfluencies. Results on this small sample may not generalize to other speakers, children or recording conditions.</p>
       </>:<>
-        <p>In the Personal view, amber marks sections to revisit. Green means Vaani did not highlight that audio. Gray marks audio outside the parts Vaani could check.</p>
-        <p>In the Research view, each score represents how strongly the model associates one four-second window with stuttering-like disfluency. It cannot identify the exact moment of an event.</p>
+        <p>Personal shows consecutive clips starting at 0, 4, 8 seconds and so on. Amber marks clips to revisit. Green means no highlight. Gray clips were too quiet or too short to score. All clips can be replayed.</p>
+        <p>Research adds overlapping windows starting at 2, 6, 10 seconds and so on. Each score represents how strongly the model associates one four-second window with stuttering-like disfluency. It cannot identify the exact moment of an event.</p>
         <p>The flagged share is the number of windows at or above your threshold divided by the number analyzed. Overlapping windows can flag the same event twice. Quiet windows and partial windows at the end are skipped.</p>
         <p>Use the timeline to listen to the original speech. These scores cannot determine clinical severity.</p>
       </>}

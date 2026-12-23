@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib"
-import { caution, labels, range, time, type Overview } from "./overview.ts"
+import { barHeight, caution, clipLabel, kinds, labels, range, time, type Overview } from "./overview.ts"
 
-// Only the listening guide enters the PDF. Audio, file names and scores stay out.
+// Only the listening guide enters the PDF. Audio, file names and numeric scores stay out.
 export async function createReport(guide:Overview) {
   const pdf=await PDFDocument.create()
   pdf.setTitle("Vaani | Your speech overview")
@@ -42,45 +42,49 @@ export async function createReport(guide:Overview) {
     text("Page "+pdf.getPageCount(),width-85,797,10,false,muted)
   }
   frame()
-  text("Your speech overview",left,83,26,true)
-  text("Recording length   "+time(guide.duration),left,121,12,false,muted)
-  box(left,156,content,115,tint)
-  text(guide.headline,left+17,172,18,true,teal)
-  paragraph(guide.summary,202,left+17,content-34)
-  text("Listening timeline",left,294,15,true)
-  for(const span of guide.spans){
-    box(left+content*span.start/guide.duration,326,content*(span.end-span.start)/guide.duration,19,colors[span.kind])
-  }
-  text("0:00",left,351,10,false,muted)
-  text(time(guide.duration),width-left-regular.widthOfTextAtSize(time(guide.duration),10),351,10,false,muted)
-  const kinds=["review","clear","unscored"] as const
+  text("Stuttering review",left,76,24,true)
+  text("Recording length   "+time(guide.duration),left,112,12,false,muted)
+  box(left,141,content,98,tint)
+  text(guide.headline,left+17,154,18,true,teal)
+  paragraph(guide.summary,184,left+17,content-34)
+  text("Speech over time",left,258,15,true)
+  text("Bar height shows the model score. It does not measure severity.",left,281,11,false,muted)
+  const step=content/guide.clips.length
+  const barWidth=Math.min(45,step*.84)
+  guide.clips.forEach((clip,i)=>{
+    const h=barHeight(clip)*.62
+    box(left+(i+.5)*step-barWidth/2,369-h,barWidth,h,colors[clip.kind])
+    if(step>=17)text(String(i+1),left+(i+.5)*step-5,373,9,false,muted)
+  })
   kinds.forEach((kind,i)=>{
-    const x=left+i*162
-    box(x,382,10,10,colors[kind])
-    text(labels[kind],x+16,379,11,true)
+    const x=left+i*168
+    box(x,404,10,10,colors[kind])
+    text(labels[kind]+"  "+guide.counts[kind],x+16,400,11,true)
   })
-  let y=402
-  for(const note of guide.notes)y=paragraph(note,y,left,content,11)+3
-  if(guide.highlights.length){
-    text("Times to revisit",left,y,13,true)
-    y+=20
-    guide.highlights.forEach((span,i)=>{
-      if(i%4===0 && y>740){page=pdf.addPage([width,height]);frame();text("Times to revisit",left,83,16,true);y=113}
-      text(range(span),left+(i%4)*126,y,12,true,teal)
-      if(i%4===3 || i===guide.highlights.length-1)y+=17
-    })
+  let y=428
+  for(const note of guide.notes)y=paragraph(note,y,left,content,10)+1
+  function clipHeading(){
+    text("All clips",left,y,14,true)
+    y+=26
   }
-  if(y>512){page=pdf.addPage([width,height]);frame();y=74}
-  y+=16
-  text("What you can do next",left,y,16,true)
-  y+=32
-  guide.tips.forEach((tip,i)=>{
-    text(String(i+1),left,y,12,true,teal)
-    y=paragraph(tip,y,left+22,content-22)+10
+  clipHeading()
+  guide.clips.forEach((clip,i)=>{
+    if(i%2===0 && y>663){
+      page=pdf.addPage([width,height])
+      frame()
+      y=82
+      clipHeading()
+    }
+    const x=left+(i%2)*258
+    box(x,y+3,8,8,colors[clip.kind])
+    text(String(i+1),x+14,y,10,true,muted)
+    text(range(clip),x+38,y,10,true)
+    text(clipLabel(clip),x+144,y,10,false,muted)
+    if(i%2===1)y+=20
   })
-  box(left,693,content,74,ink)
-  text("Keep in mind",left+15,703,12,true,white)
+  box(left,697,content,70,ink)
+  text("Keep in mind",left+15,707,12,true,white)
   const note=caution.split(". ")
-  note.forEach((line,i)=>text(line+(i===0?".":""),left+15,724+i*15,11,false,white))
+  note.forEach((line,i)=>text(line+(i===0?".":""),left+15,728+i*15,11,false,white))
   return pdf.save()
 }

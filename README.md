@@ -23,10 +23,10 @@ The default branch, `main`, contains the web app and the ChildFluency-Net resear
 
 1. Choose **Upload file** or **Record audio**. Use 4–60 seconds of audio, up to 16 MiB. The file picker accepts WAV, MP3, FLAC, M4A, OGG, WebM, AAC and MP4. Decoding depends on the browser. Microphone recording requires browser permission.
 2. Preview the audio, confirm permission and select **Analyze speech**. Keep the tab open while the app processes the recording. Longer recordings require several requests. The progress display shows when the app is waiting for the server.
-3. In **Personal**, select a timeline section to replay it. Amber means **Listen again**, green means **No highlight**, and gray means **Not analyzed**. Download the listening guide as a PDF.
+3. In **Personal**, select a numbered bar or a clip to replay it. Amber means **Listen again**, green means **No highlight**, and gray means **Not analyzed**. Download the listening guide as a PDF.
 4. In **Research**, select a bar to hear its four-second window, inspect the score, export a CSV or print the results. Changing views reuses the existing analysis.
 
-**How to interpret a result.** If two flagged windows cover 0–4 seconds and 2–6 seconds, Personal shows one section from 0–6 seconds. Research shows two flagged windows. A result of `22/22` means all 22 scored windows reached the selected threshold. It says nothing about the number of events or the percentage of syllables affected. The default threshold is 0.50. Advanced settings allow 0.10–0.90 in steps of 0.05.
+**How to interpret a result.** A 10-second recording gives Personal two full clips (0–4 and 4–8 seconds) and a playable, unscored ending (8–10 seconds). Research also checks 2–6 and 6–10 seconds. Only scored clips count toward the Personal summary. A result of `22/22` means all 22 scored windows reached the selected threshold. It says nothing about the number of events or the percentage of syllables affected. The default threshold is 0.50. Advanced settings allow 0.10–0.90 in steps of 0.05.
 
 **Privacy.** The browser decodes the recording locally and sends audio samples to the server for inference. The request omits the original filename and container metadata. The application keeps no recording history. The hosting provider processes requests and may retain operational logs. PDF and CSV files are generated in the browser.
 
@@ -68,7 +68,7 @@ The web application uses the following entry points.
 | Path | Responsibility |
 | --- | --- |
 | `frontend/app.tsx`, `frontend/chunks.ts` | Capture, audio conversion, consent, request scheduling, cancellation and retries |
-| `frontend/overview.ts`, `frontend/Results.tsx`, `frontend/report.ts` | Timeline merging, playback, research details and exports |
+| `frontend/overview.ts`, `frontend/Results.tsx`, `frontend/report.ts` | Four-second clips, playback, research details and exports |
 | `frontend/package.json`, `frontend/package-lock.json` | Build script and locked frontend dependencies |
 | `src/api/app.py` | Startup, model verification, HTTP routes, window selection and static serving |
 | `src/api/int8.py` | Archive layout checks and sequential ONNX inference |
@@ -104,7 +104,7 @@ npm.cmd --prefix frontend run build
 node --test tests/chunks.test.mjs tests/overview.test.mjs
 ```
 
-The build type-checks the client and writes `frontend/dist/`. The tests cover chunk boundaries, silence, retries, cancellation, timeline merging and PDF generation. They use simulated HTTP responses. The build alone does not start an inference service. Keep generated `frontend/dist/` and `frontend/node_modules/` directories out of commits.
+The build type-checks the client and writes `frontend/dist/`. The tests cover chunk boundaries, silence, retries, cancellation, consecutive clips and PDF generation. They use simulated HTTP responses. The build alone does not start an inference service. Keep generated `frontend/dist/` and `frontend/node_modules/` directories out of commits.
 
 ### Run the complete app with a private archive
 

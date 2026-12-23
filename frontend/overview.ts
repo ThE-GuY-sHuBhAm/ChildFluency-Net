@@ -1,6 +1,6 @@
 import type { Result } from "./chunks"
 
-export type Span = {start:number; end:number; kind:"review"|"clear"|"unscored"}
+export type Span = {start:number; end:number; kind:"review"|"clear"|"unscored"; score:number|null}
 export const labels = {review:"Listen again", clear:"No highlight", unscored:"Not analyzed"}
 export const time = (seconds:number) => {
   const n=Math.floor(seconds)
@@ -13,36 +13,46 @@ export const caution = "Vaani can miss speech patterns or highlight ordinary pau
 
 export function overview(data:Result) {
   const duration=data.duration_sec
-  const windows=data.window_scores
-  // Partition at actual window boundaries. A highlighted window has priority
-  // over a lower-scoring neighbor. No coverage means no interpretation.
-  const edges=[...new Set([0,duration,...windows.flatMap(w=>[w.start_sec,w.end_sec])])].sort((a,b)=>a-b)
-  const spans:Span[]=[]
-  for(let i=1;i<edges.length;i++){
-    const start=edges[i-1], end=edges[i]
-    const covering=windows.filter(w=>w.start_sec<end && w.end_sec>start)
-    const kind=covering.some(w=>w.prediction==="SLD")?"review":covering.length?"clear":"unscored"
-    const last=spans.at(-1)
-    if(last?.kind===kind) last.end=end
-    else spans.push({start,end,kind})
+  // Use only scores for the exact clip. Offset windows remain in Research.
+  const windows=new Map(data.window_scores.map(w=>[w.start_sec,w]))
+  const clips:Span[]=[]
+  for(let start=0;start<duration;start+=4){
+    const end=Math.min(start+4,duration)
+    const w=windows.get(start)
+    if(end-start<4 || !w || w.end_sec!==end){
+      clips.push({start,end,kind:"unscored",score:null})
+    }else{
+      clips.push({start,end,kind:w.prediction==="SLD"?"review":"clear",score:w.sld_prob})
+    }
   }
-  const highlights=spans.filter(s=>s.kind==="review")
+  const highlights=clips.filter(s=>s.kind==="review")
   const count=highlights.length
-  const gaps=spans.some(s=>s.kind==="unscored")
-  const custom=Math.abs(data.threshold-0.5)>0.000001
-  const headline=count===0?"No sections highlighted":count===1?"One section to listen to again":count+" sections to listen to again"
-  const summary=count
-    ?"Vaani picked up sounds that may be breaks in the flow of speech. Each highlight includes surrounding audio so you can hear it in context."
-    :"Vaani found no clear signs of a break in speech flow in the parts it checked. You may still notice something when you listen back."
-  const notes=[
-    ...(gaps?["Gray areas were too quiet or too short to analyze."]:[]),
-    ...(custom?["You used a custom sensitivity setting. Changing it can change the highlights."]:[])
-  ]
-  const tips=[
-    count?"Replay the highlighted audio. What do you hear, and how did speaking feel?":"Listen back at your own pace. How did speaking feel to you?",
-    gaps?"For a clearer sample, try recording again in a quiet room, close to the microphone.":"If you want another example, try a new recording in a quiet room using your usual speaking voice.",
-    "If you have concerns about your speech, consider talking with a speech-language professional."
-  ]
-  return {duration,spans,highlights,headline,summary,notes,tips}
+  const skipped=clips.filter(s=>s.kind==="unscored")
+  const analyzed=clips.length-skipped.length
+  const counts={review:count,clear:analyzed-count,unscored:skipped.length}
+  const headline=!analyzed?"No complete clips scored":
+    count+" of "+analyzed+" analyzed "+(analyzed===1?"clip":"clips")+" highlighted"
+  const first=highlights[0]
+  let run=0, longest=0, runEnd=0
+  for(const clip of clips){
+    run=clip.kind==="review"?run+1:0
+    if(run>longest){longest=run;runEnd=clip.end}
+  }
+  const cue=longest>1
+    ?"Listen from "+time(runEnd-longest*4)+" to "+time(runEnd)+", where "+longest+" clips in a row were highlighted."
+    :"Start at "+time(first?.start??0)+" and listen for breaks in the flow of speech."
+  const summary=!analyzed?"You can still replay every clip below.":
+    !count?"Vaani did not flag possible stuttering in the clips it checked. You may still hear something it missed.":
+    "Vaani marked possible signs of stuttering. "+cue
+  const notes:string[]=[]
+  if(skipped.some(s=>s.end-s.start===4))notes.push("Clips marked too quiet have no score.")
+  if(duration%4)notes.push("The last clip is shorter than four seconds. You can replay it, but it has no score.")
+  if(!count && data.window_scores.some(w=>w.prediction==="SLD" && w.start_sec%4!==0))
+    notes.push("Research shows a highlight across a clip boundary. Open that view to hear it.")
+  if(Math.abs(data.threshold-.5)>.000001)notes.push("A custom sensitivity setting changed the threshold for highlights.")
+  return {duration,clips,highlights,counts,headline,summary,notes}
 }
 export type Overview = ReturnType<typeof overview>
+export const kinds=["review","clear","unscored"] as const
+export const clipLabel=(s:Span)=>s.end-s.start<4?"Too short":s.kind==="unscored"?"Too quiet":labels[s.kind]
+export const barHeight=(s:Span)=>s.score===null?10:Math.max(5,100*s.score)

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from "react"
 import { BookOpen, ChartColumn, Download, Headphones, Play, Printer, Square } from "lucide-react"
 import type { Result } from "./chunks"
-import { caution, labels, overview, range, time, type Span } from "./overview"
+import { barHeight, caution, clipLabel, kinds, labels, overview, range, time, type Span } from "./overview"
 
 const pct = (n:number) => (n*100).toFixed(1)+"%"
 function save(blob:Blob,name:string) {
@@ -49,7 +49,7 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
     })
   }
   const active=(s:Pick<Span,"start"|"end">)=>playing?.start===s.start && playing.end===s.end
-  const clips=guide.highlights.length?guide.highlights:[{start:0,end:guide.duration}]
+  const {clips}=guide
   async function downloadReport(){
     setSaving(true);setError("")
     try{
@@ -70,38 +70,40 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
     {error && <p role="alert" className="error">{error}</p>}
     {research?<Research data={data} seek={play}/>:<>
       <div className="listening">
-        <div className="eyebrow"><Headphones/> Your speech overview · {time(guide.duration)}</div>
+        <div className="eyebrow"><Headphones/> Stuttering review · {time(guide.duration)}</div>
         <h2 aria-live="polite">{guide.headline}</h2>
         <p>{guide.summary}</p>
-        {guide.notes.map(note=><p key={note}>{note}</p>)}
+        <div className="legend">{kinds.map(k=>
+          <span key={k}><i className={k}/>{labels[k]} <b>{guide.counts[k]}</b></span>)}</div>
       </div>
-      <h3>Listening timeline</h3>
-      <p>Choose a section to play it. Select it again to stop.</p>
-      <div className="track" role="group" aria-label="Recording sections">
-        {guide.spans.map(s=>{
-          const name=(active(s)?"Stop":"Play")+" "+range(s)+", "+labels[s.kind]
-          return <button key={s.start} className={s.kind} style={{flexGrow:s.end-s.start}}
-            title={name} aria-label={name} aria-pressed={active(s)} onClick={()=>play(s.start,s.end)}/>
+      <div className="row chart-title">
+        <h3>Speech over time</h3>
+        {playing && <button className="text now" onClick={()=>audio.current?.pause()}><Square/> Stop · {range(playing)}</button>}
+      </div>
+      <p>Play any bar to hear its clip. Taller bars mean a higher model score. Height does not measure severity.</p>
+      <div className="track" role="group" aria-label="Clip playback">
+        {clips.map((s,i)=>{
+          const name=(active(s)?"Stop":"Play")+" clip "+(i+1)+", "+range(s)+", "+clipLabel(s)
+          return <button key={s.start} title={name} aria-label={name} aria-pressed={active(s)}
+            onClick={()=>play(s.start,s.end)}>
+            <span className={s.kind} style={{height:barHeight(s)+"%"}}/>
+            <b>{i+1}</b>
+          </button>
         })}
       </div>
       <div className="row scale"><span>0:00</span><span>{time(guide.duration)}</span></div>
-      <div className="legend">{(["review","clear","unscored"] as const).map(k=>
-        <span key={k}><i className={k}/>{labels[k]}</span>)}</div>
-      {playing && <button className="text now" onClick={()=>audio.current?.pause()}><Square/> Stop playback · {range(playing)}</button>}
-      <div className="followup">
-        <div><h3>{guide.highlights.length?"Highlights":"Listen back"}</h3>
-          {clips.map((s,i)=>
-            <button key={s.start} className="listen" onClick={()=>play(s.start,s.end)}>
-              {active(s)?<Square/>:<Play/>}
-              <span>{active(s)?"Stop":"Play"} {guide.highlights.length?"section "+(i+1):"recording"}</span>
-              <b>{range(s)}</b>
-            </button>)}
-        </div>
-        <div><h3>What you can do next</h3>
-          <ol>{guide.tips.map(tip=><li key={tip}>{tip}</li>)}</ol>
-        </div>
+      {guide.notes.map(note=><p className="clip-note" key={note}>{note}</p>)}
+      <div className="clip-heading row"><h3>All clips ({clips.length})</h3><small>4 seconds per full clip</small></div>
+      <div className="clip-list">
+        {clips.map((s,i)=>
+          <button key={s.start} className="listen" aria-pressed={active(s)} onClick={()=>play(s.start,s.end)}
+            aria-label={(active(s)?"Stop":"Play")+" clip "+(i+1)+", "+range(s)+", "+clipLabel(s)}>
+            <span className="clip-play">{active(s)?<Square/>:<Play/>}</span>
+            <span className="clip-id">Clip {i+1}<b>{range(s)}</b></span>
+            <span className={"clip-status "+s.kind}>{clipLabel(s)}</span>
+          </button>)}
       </div>
-      <p className="caution">{caution}</p>
+      <p className="caution">{caution} Discuss any concerns with a speech-language professional.</p>
     </>}
   </section>
 }
@@ -124,7 +126,7 @@ function Research({data,seek}:{data:Result;seek:(s:number)=>void}) {
       <div>Threshold<b>{data.threshold.toFixed(2)}</b></div>
     </div>
     <div className="row"><strong>Window timeline</strong><small>{time(data.duration_sec)} audio · Analyzed in {data.processing_time_sec}s</small></div>
-    <p>Select a bar to play its four seconds. Amber marks scores at or above the threshold.</p>
+    <p>Research checks four seconds every two seconds, including windows that cross Personal clip boundaries. Select a bar to play it. Amber marks scores at or above the threshold.</p>
     <div className="timeline">
       {data.window_scores.map((w,i)=><button key={w.start_sec}
         aria-pressed={i===selected} className={w.prediction==="SLD"?"flag":""}

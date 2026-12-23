@@ -42,7 +42,7 @@ On the free profile, `/model/info` advertises `max_recording_seconds=60` for the
 
 ## Reading results
 
-Personal is the default view. Amber covers the union of highlighted windows, including any surrounding audio within those windows. Touching and overlapping highlights appear as one playable section. Green covers other analyzed audio. Gray marks intervals without a scored window, including incomplete tails. These sections are listening cues, and the count does not measure speech events or severity.
+Personal divides the recording into consecutive four-second clips. Each full clip uses the score from its exact start and end time. Amber marks clips to replay, green marks scores below the threshold and gray marks quiet clips or an incomplete ending. All clips remain playable. The summary counts only scored clips. Research also includes windows that start halfway through a clip.
 
 Download PDF creates a personal listening guide in the browser without the audio, source filename or technical scores. Research shows individual window scores and retains the CSV and print options. Switching views uses the existing result. No additional audio is sent. Run the frontend tests from the repository root with Node 24 after installing the frontend dependencies.
 
