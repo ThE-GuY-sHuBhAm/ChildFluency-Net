@@ -249,7 +249,7 @@ function App() {
           {error && <div className="error" role="alert"><AlertCircle/>{error}</div>}
           {demo && file && <label className="consent">
             <input type="checkbox" disabled={busy} checked={consent} onChange={e=>setConsent(e.target.checked)}/>
-            I have permission to send this adult voice sample through the hosting provider to Vaani’s server for analysis.
+            I am 18 or older and have permission to send this adult voice sample to Vaani’s server for non-clinical research.
           </label>}
           {progress && <div className="progress" role="status">
             <div className="row"><strong>{Math.floor(100*progress.done/progress.total)}% complete</strong>
@@ -273,6 +273,7 @@ function App() {
       {page==="About"?<>
         <p>Vaani explores how acoustic patterns and linguistic context relate to disfluency.</p>
         <p>Vaani uses a trained WavLM-Large model with fixed linguistic inputs. It does not transcribe speech or save recordings.</p>
+        {demo && <p>Gemini can draft general replay suggestions using fictional examples. Vaani selects a suggestion and adds your timestamps in this browser. Google receives no audio, names, scores or results from your session. If a suggestion is unavailable, Vaani writes the summary.</p>}
         {!demo && <a className="text" href="/docs" target="_blank" rel="noreferrer">Local API documentation <ArrowUpRight/></a>}
       </>:page==="Research"?<>
         <p>Training starts with SEP-28k speech clips. The second stage uses time-aligned annotations from 23 UCLASS recordings by 20 speakers, including adults.</p>

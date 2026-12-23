@@ -24,3 +24,4 @@ src/api/**
 !src/api/__init__.py
 !src/api/app.py
 !src/api/int8.py
+!src/api/report_wording.py

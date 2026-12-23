@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from "react"
 import { BookOpen, ChartColumn, Download, Headphones, Play, Printer, Square } from "lucide-react"
 import type { Result } from "./chunks"
-import { barHeight, caution, clipLabel, kinds, labels, overview, range, time, type Span } from "./overview"
+import { barHeight, caution, clipLabel, kinds, labels, overview, range, time, type Span, type Suggestions } from "./overview"
 
 const pct = (n:number) => (n*100).toFixed(1)+"%"
 function save(blob:Blob,name:string) {
@@ -13,7 +13,21 @@ function save(blob:Blob,name:string) {
 }
 
 export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioElement|null>}) {
-  const guide=useMemo(()=>overview(data),[data])
+  const [suggestions,setSuggestions]=useState<Suggestions>({})
+  useEffect(()=>{
+    const controller=new AbortController()
+    const timer=setTimeout(()=>controller.abort(),3000)
+    // The personalized guide already works while this static copy loads.
+    fetch("/report/wording",{signal:controller.signal})
+      .then(r=>r.ok?r.json():null)
+      .then(body=>{
+        if(!controller.signal.aborted && body?.suggestions)setSuggestions(body.suggestions)
+      })
+      .catch(()=>{ /* Offline or invalid JSON keeps the Vaani guide. */ })
+      .finally(()=>clearTimeout(timer))
+    return ()=>{clearTimeout(timer);controller.abort()}
+  },[])
+  const guide=useMemo(()=>overview(data,suggestions),[data,suggestions])
   const [research,setResearch]=useState(false)
   const [playing,setPlaying]=useState<{start:number;end:number}|null>(null)
   const [error,setError]=useState("")
@@ -70,7 +84,10 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
     {error && <p role="alert" className="error">{error}</p>}
     {research?<Research data={data} seek={play}/>:<>
       <div className="listening">
-        <div className="eyebrow"><Headphones/> Stuttering review · {time(guide.duration)}</div>
+        <div className="row">
+          <div className="eyebrow"><Headphones/> Stuttering review · {time(guide.duration)}</div>
+          <span className="report-source">{guide.source} summary</span>
+        </div>
         <h2 aria-live="polite">{guide.headline}</h2>
         <p>{guide.summary}</p>
         <div className="legend">{kinds.map(k=>

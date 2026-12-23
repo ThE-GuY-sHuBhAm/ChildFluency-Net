@@ -20,6 +20,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+from src.api import report_wording
+
 INT8 = os.getenv("VAANI_INT8", "0") == "1"
 if INT8:
     from src.api.int8 import Int8Model
@@ -72,6 +74,7 @@ def checkpoint_path():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.model = None
+    app.state.wording = {}
     checkpoint = checkpoint_path()
     if PUBLIC:
         expected = os.environ.get("VAANI_INT8_SHA256") if INT8 else DEMO_SHA256
@@ -88,6 +91,7 @@ async def lifespan(app: FastAPI):
                               public_demo=True, window_sec=WINDOW_SEC, stride_sec=STRIDE_SEC,
                               target_sr=TARGET_SR, max_seconds=DEMO_SECONDS, max_bytes=DEMO_BYTES,
                               max_recording_seconds=60)
+        report_wording.prepare(app.state)
         try:
             yield
         finally:
@@ -165,6 +169,12 @@ def ready():
 def model_info():
     ready()
     return app.state.info
+
+
+@app.get("/report/wording")
+async def report_suggestions():
+    # Static across sessions. This endpoint never invokes the provider.
+    return {"suggestions": getattr(app.state, "wording", {})}
 
 
 class WindowScore(BaseModel):

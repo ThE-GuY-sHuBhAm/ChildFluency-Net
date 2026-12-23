@@ -30,6 +30,14 @@ The default branch, `main`, contains the web app and the ChildFluency-Net resear
 
 **Privacy.** The browser decodes the recording locally and sends audio samples to the server for inference. The request omits the original filename and container metadata. The application keeps no recording history. The hosting provider processes requests and may retain operational logs. PDF and CSV files are generated in the browser.
 
+### Personalized speech summaries
+
+The Personal report and PDF use the same summary. Vaani calculates which clips were highlighted, how many were scored and where to start replay. The longest consecutive run takes priority. A single highlight or separated highlights point to the first highlighted clip. Quiet or incomplete clips stay outside the count.
+
+In the adult INT8 research demo, a server with `GEMINI_API_KEY` makes one background request to Gemini 3.1 Flash-Lite on startup for timing descriptions and playback suggestions based on fictional examples. Vaani compares clip starts to the recording midpoint to select a description. The prompt is fixed. Google receives no recording, filenames, user results or timestamps. The server checks the returned phrases and keeps accepted wording in memory. The browser selects a phrase and inserts the real timestamps. **Gemini-assisted** identifies reports that use this wording.
+
+A missing key, quota limit, provider error or rejected suggestion leaves the personalized **Vaani** summary in place. A server restart refreshes the wording. Analysis, replay and exports work independently. This feature is for adult research demonstrations only. See [Google’s Gemini API terms](https://aistudio.google.com/docs/terms).
+
 ## Architecture
 
 ```mermaid
@@ -45,6 +53,7 @@ flowchart TB
         H --> I["ONNX Runtime on CPU"]
         J["Verify private INT8 archive"] --> I
     end
+    L["Optional Gemini suggestions from fictional examples"] -->|Validated wording| E
     C -->|POST /predict| G
     I -->|JSON scores| D
     K["Local file or pinned private model"] --> J
@@ -71,6 +80,7 @@ The web application uses the following entry points.
 | `frontend/overview.ts`, `frontend/Results.tsx`, `frontend/report.ts` | Four-second clips, playback, research details and exports |
 | `frontend/package.json`, `frontend/package-lock.json` | Build script and locked frontend dependencies |
 | `src/api/app.py` | Startup, model verification, HTTP routes, window selection and static serving |
+| `src/api/report_wording.py` | Optional server-side generation and validation of playback suggestions |
 | `src/api/int8.py` | Archive layout checks and sequential ONNX inference |
 | `params.yaml`, `requirements_int8.txt` | Audio parameters and pinned Python runtime dependencies |
 | `tests/`, `scripts/check_vaani_demo.py` | Client tests and a local generated-tone smoke test |
@@ -104,7 +114,7 @@ npm.cmd --prefix frontend run build
 node --test tests/chunks.test.mjs tests/overview.test.mjs
 ```
 
-The build type-checks the client and writes `frontend/dist/`. The tests cover chunk boundaries, silence, retries, cancellation, consecutive clips and PDF generation. They use simulated HTTP responses. The build alone does not start an inference service. Keep generated `frontend/dist/` and `frontend/node_modules/` directories out of commits.
+The build type-checks the client and writes `frontend/dist/`. Run `python -m unittest discover -s tests -p test_report_wording.py` for the offline provider tests. The tests cover chunk boundaries, silence, retries, cancellation, consecutive clips and PDF generation. They use simulated HTTP responses. The build alone does not start an inference service. Keep generated `frontend/dist/` and `frontend/node_modules/` directories out of commits.
 
 ### Run the complete app with a private archive
 
@@ -154,6 +164,7 @@ The table covers the INT8 runtime. Set values in the process environment or the 
 | --- | --- | --- |
 | `VAANI_PUBLIC_DEMO` | Required, set by the image | `1` enables the consent-protected PCM route and demo limits. |
 | `VAANI_INT8` | Required, set by the image | `1` selects the CPU archive loader. The demo image omits the PyTorch research stack. |
+| `GEMINI_API_KEY` | Optional | Server-only key for Gemini playback suggestions in the INT8 demo. Keep it out of the frontend and Git. |
 | `VAANI_INT8_SHA256` | Required | Expected SHA-256 of the trusted ZIP. The server checks it at startup. |
 | `VAANI_DEMO_SECONDS` | Set to `8` to match the live profile | Maximum seconds per request. Accepted range is 4–30, with an application default of 30. |
 | `DISFLUENCY_CHECKPOINT` | Local path override | Path to the archive. The default is `models/vaani-int8.zip` under the application root. An existing local file takes priority. |
@@ -171,6 +182,7 @@ The web demo serves the UI and API on the same origin. Interactive OpenAPI docum
 | GET | `/` | Compiled web interface when the frontend build exists |
 | GET | `/health` | Process status, model-loaded flag and device |
 | GET | `/ready` | Health response when loaded, otherwise HTTP 503 |
+| GET | `/report/wording` | Cached replay suggestions. An empty `suggestions` object selects Vaani’s built-in summary. No input or external call. |
 | GET | `/model/info` | Model metadata, sample rate, window and stride, request and recording limits |
 | POST | `/predict?threshold=0.5` | Scores for one PCM request. Optional threshold ranges from 0 to 1 inclusive. |
 
@@ -196,7 +208,8 @@ Use [Dockerfile.int8](Dockerfile.int8) and the [service configuration](render.ya
 1. Confirm permission to serve the model. For remote retrieval, store `vaani-int8.zip` at the root of a private Hugging Face model repository. Record the trusted archive digest and immutable model revision.
 2. Connect `main` as a Docker web service with build context `.`, Dockerfile `./Dockerfile.int8` and health check `/ready`. The Blueprint specifies one free instance with automatic deployments disabled.
 3. Set the three remote retrieval variables and `VAANI_INT8_SHA256` in Render. Confirm both mode flags are `1` and `VAANI_DEMO_SECONDS` is `8`. The image builds the client first, then runs a single non-root Uvicorn worker.
-4. After deployment, check `/ready` and `/model/info` on your service URL. Expect `precision` to be `int8`, `max_seconds` to be `8` and `max_recording_seconds` to be `60` for this profile. The hosted demo exposes [readiness](https://vaani-web-3050.onrender.com/ready) and [model metadata](https://vaani-web-3050.onrender.com/model/info) for comparison.
+4. To enable optional Gemini wording, add `GEMINI_API_KEY` to the service environment before deploying. Check `/report/wording` after startup. The server never exposes the key.
+5. After deployment, check `/ready` and `/model/info` on your service URL. Expect `precision` to be `int8`, `max_seconds` to be `8` and `max_recording_seconds` to be `60` for this profile. The hosted demo exposes [readiness](https://vaani-web-3050.onrender.com/ready) and [model metadata](https://vaani-web-3050.onrender.com/model/info) for comparison.
 
 ## Operational limits
 

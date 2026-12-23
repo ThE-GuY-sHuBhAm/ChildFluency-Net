@@ -43,7 +43,7 @@ export async function createReport(guide:Overview) {
   }
   frame()
   text("Stuttering review",left,76,24,true)
-  text("Recording length   "+time(guide.duration),left,112,12,false,muted)
+  text("Recording length   "+time(guide.duration)+"     |     "+guide.source+" summary",left,112,12,false,muted)
   box(left,141,content,98,tint)
   text(guide.headline,left+17,154,18,true,teal)
   paragraph(guide.summary,184,left+17,content-34)
