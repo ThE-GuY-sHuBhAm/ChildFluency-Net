@@ -71,16 +71,15 @@ def consume(ref, duration):
             sections[-1][1] = clip["end"]
         else:
             sections.append([clip["start"], clip["end"]])
-    focus = max(sections, key=lambda s: s[1]-s[0], default=[])
-    times = [f"{t//60}:{t%60:02d}" for t in focus]
-    adjacent = [c for c in clips if c["status"] == "below_threshold" and focus
-                and (c["end"] == focus[0] or c["start"] == focus[1])]
-    comparison = ("after" if any(c["start"] == focus[1] for c in adjacent)
-                  else "before" if adjacent else None)
+    analyzed = sum(c["score"] is not None for c in clips)
+    if not analyzed:
+        # An overlapping research window cannot stand in for a Personal clip.
+        return None
+    ranges = [f"{a//60}:{a%60:02d} to {b//60}:{b%60:02d}" for a, b in sections]
     return {"duration_seconds": duration, "threshold": threshold, "total_clips": len(clips),
-            "analyzed_clips": sum(c["score"] is not None for c in clips),
-            "flagged_clips": len(flagged),
-            "sections_seconds": sections, "focus_times": times, "comparison": comparison,
+            "analyzed_clips": analyzed, "flagged_clips": len(flagged),
+            "clip_frequency": f"{len(flagged)} of {analyzed}",
+            "sections_seconds": sections, "marked_ranges": ranges,
             "clips": clips, "overlapping_windows": offsets}
 
 
@@ -94,46 +93,55 @@ def within_quota():
     return True
 
 
-PROMPT = """Write two short sentences to help someone listen back to this particular
-recording. You have predictions only, not audio. The heading, counts, and exact
-play buttons are already on screen. Use plain everyday English and speak directly
-to the listener. Do not repeat the counts or explain the graph.
-Read the ordered clips. sections_seconds groups adjacent marked clips.
-When focus_times has two entries, describe where to listen using BOTH times
-exactly, in order, separated by " to ". Use the actual pattern: is this an
-isolated spot, the start of the recording, a longer stretch, or one of several?
-Then ask an everyday listening question about the ease of moving from one
-sound or word to the next. Use your own words. If comparison is "before" or
-"after", ask how that feels compared with the speech immediately on THAT side.
-If comparison is null, ask about the suggested part alone, with no comparison.
-If focus_times is empty, invite the listener to replay any part where speaking
-felt difficult. Do not give times. Never infer fluency from unchecked clips.
-Use at most 30 words. No filler, no "please", no technical language.
-Never claim to have heard anything, diagnose, label a speech event, rate
-severity or suggest treatment. Never mention data, clusters, model scores,
-windows, thresholds, predictions, or AI. Use no numbers other than the pair.
-No heading or markdown. At most 200 characters. Return just the two sentences.
+PROMPT = """Describe the results of this whole recording in plain English for a family.
+You have clip predictions only. Write a short factual paragraph, not a conversation.
+Use statements only. No questions, suggestions, instructions or calls to listen.
+Explain how often possible signs of stuttering appeared using the exact digits
+in clip_frequency followed by 'four-second clips' (singular if only one checked).
+Put this fraction and 'possible signs of stuttering' in a short opening sentence
+(no more than 90 characters). End it with a period. Use at least one more sentence.
+This fraction counts marked clips, never individual stutters or time spent stuttering.
+Then describe where those clips fall in the recording in chronological order.
+Mention EVERY range in marked_ranges exactly once, verbatim, including both ends.
+Describe separated parts as separate. The ranges show the clips checked, not
+precise event boundaries. If none were marked, report that without asserting
+that the speaker is fluent. Ignore overlapping_windows for the Personal report.
+Unchecked clips tell you nothing about speech. Do not speculate about a speaker,
+assume age, identify types of stuttering, claim to have heard audio, diagnose,
+rate severity or give advice. Avoid jargon and labels like data, clusters, scores,
+thresholds and windows. No percentages, other numbers, heading, or markdown.
+Keep it under 340 characters. Return only the paragraph.
 """
 
 
 def validate(text, data):
     text = " ".join(text.split()).replace("’", "'").replace("–", "-").replace("—", "-")
     text = re.sub(r"\b0([01]):(\d\d)\b", r"\1:\2", text)
-    if not re.fullmatch(r"[A-Za-z0-9 ,.'()?:!-]{20,210}", text):
+    text = re.sub(r"(\d:\d\d)\s*-\s*(\d:\d\d)", r"\1 to \2", text)
+    if not re.fullmatch(r"[A-Za-z0-9 ,.'():-]{19,349}\.", text):
         return None
-    if re.search(r"diagnos|sever(?:e|ity)|mild|moderate|disorder|patient|stutter|dysfluen|"
-                 r"disfluen|block|repetit|prolong|therap|normal|abnormal|anxiet|"
-                 r"treat|symptom|clinician|medical|syllable|impair|healthy|risk|"
-                 r"\b(data|clusters?|scores?|model|windows?|thresholds?|predictions?|ai|"
-                 r"highlights?|highlighted|flagged|metrics?|segments?)\b", text, re.I):
+    if re.search(r"diagnos|sever(?:e|ity)|mild|moderate|disorder|patient|stuttered|stutters|"
+                 r"dysfluen|disfluen|block|repetit|prolong|therap|normal|anxiet|treat|"
+                 r"symptom|clinician|medical|syllable|impair|healthy|risk|"
+                 r"\b(you|your|listen|hear|replay|review|notice|compare|try|please|"
+                 r"child|children|fluently|fluent|episodes?|events?|times|percent|"
+                 r"data|clusters?|scores?|model|windows?|thresholds?|predictions?|ai)\b|"
+                 r"(?:^|\. )(?:do|did|does|can|could|is|are|was|were|how|what|where|when|why)\b", text, re.I):
         return None
-    # Reject shifted, incomplete or invented times even if they are in the recording.
-    times = re.findall(r"\b[01]:\d\d\b", text)
-    if times != data["focus_times"] or re.search(r"\d", re.sub(r"\b[01]:\d\d\b", "", text)):
+    # Match every full section and the exact denominator, not just one plausible time.
+    pattern = r"\b[01]:\d\d to [01]:\d\d\b"
+    if re.findall(pattern, text) != data["marked_ranges"]:
         return None
-    if any(side != data["comparison"] for side in re.findall(r"\b(before|after)\b", text.lower())):
+    without_times = re.sub(pattern, "", text)
+    frequency = re.escape(data["clip_frequency"]) + r" (?:four[- ]second )?clips?\b"
+    remaining, matches = re.subn(frequency, "", without_times, flags=re.I)
+    if matches != 1 or re.search(r"\d", remaining):
         return None
-    if not re.search(r"\b(listen|replay|hear|notice|compare|play)\b", text, re.I):
+    lead, _, details = text.partition(". ")
+    if (not details or len(lead) > 96 or not re.search(frequency, lead, re.I)
+            or "possible signs of stuttering" not in lead.lower()):
+        return None
+    if data["flagged_clips"] and re.search(r"\b(?:no|none|never|not)\b", text, re.I):
         return None
     return text
 

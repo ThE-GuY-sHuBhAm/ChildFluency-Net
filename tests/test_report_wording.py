@@ -48,11 +48,19 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
         values = [.9 if i in {0,4,8,24,28,32,44,48,52} else .2 for i in range(0,56,2)]
         data = kit.consume(add(values), 58)
         self.assertEqual(data["sections_seconds"], [[0,12],[24,36],[44,56]])
-        self.assertEqual(data["focus_times"], ["0:00","0:12"])
-        self.assertEqual(data["comparison"], "after")
+        self.assertEqual(data["marked_ranges"], ["0:00 to 0:12","0:24 to 0:36","0:44 to 0:56"])
+        self.assertEqual(data["clip_frequency"], "9 of 14")
+        report = ("Possible signs of stuttering appeared in 9 of 14 four-second clips. "
+                  "They fell into three parts, from 0:00 to 0:12, 0:24 to 0:36 and 0:44 to 0:56.")
+        self.assertEqual(kit.validate(report, data), report)
+        for bad in [report.replace("9 of 14", "9 of 15"), report.replace("9 of 14", "8 of 14"),
+                    report.replace("0:24 to 0:36 ", ""), report.replace("0:56", "0:58"),
+                    report+" Did you hear that?", report+" Listen to the last part.",
+                    report+" The speaker stuttered nine times."]:
+            self.assertIsNone(kit.validate(bad, data))
         self.assertIsNone(kit.validate("Listen from 0:00 to 0:12. How about before?", data))
         end = kit.consume(add([.1]*26+[.9,.5,.9]), 60)
-        self.assertEqual(end["focus_times"], ["0:52","1:00"])
+        self.assertEqual(end["marked_ranges"], ["0:52 to 1:00"])
 
     async def test_invalid_input_and_quota(self):
         self.assertIsNone(kit.consume(add([.22]), 60))
@@ -71,7 +79,7 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(kit.validate("Listen to the clusters from 0:04 to 0:08.", data))
         self.assertIsNone(kit.validate("Listen to the audio from 0:04 to 0:12.", data))
         text = "Listen from 0:04 to 0:08. Does the speaker get stuck on a word?"
-        self.assertEqual(kit.validate(text, data), text)
+        self.assertIsNone(kit.validate(text, data))
 
     @patch.dict(kit.os.environ, {"GEMINI_API_KEY": "mock"})
     @patch.object(kit, "HTTPSConnection")
@@ -79,8 +87,8 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
         client = connection.return_value
         reply = client.getresponse.return_value
         reply.status = 200
-        for scores, summary in [([.9, .7, .1], "Listen from 0:00 to 0:04. How does the next part sound?"),
-                                ([.1, .7, .2], "Listen again to any part where it felt hard to speak.")]:
+        for scores, summary in [([.9, .7, .1], "Possible signs of stuttering appeared in 1 of 2 four-second clips. The marked part ran from 0:00 to 0:04."),
+                                ([.1, .7, .2], "Possible signs of stuttering appeared in 0 of 2 four-second clips. No parts were marked.")]:
             ref = add(scores)
             data = kit.consume(ref, 8)
             reply.read.return_value = json.dumps({"candidates": [

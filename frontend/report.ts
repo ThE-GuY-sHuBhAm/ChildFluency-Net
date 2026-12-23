@@ -44,15 +44,10 @@ export async function createReport(guide:Overview) {
   frame()
   text("Summary",left,73,22,true)
   text("Recording length   "+time(guide.duration),width-left-135,83,11,false,muted)
-  const sectionTimes=guide.sections.map(s=>time(s.start)+"-"+time(s.end))
   const titleSize=Math.min(13.5,(content-34)/bold.widthOfTextAtSize(guide.headline,1))
   box(left,111,content,150,tint)
   text(guide.headline,left+15,122,titleSize,true,teal)
-  let top=paragraph(guide.summary,148,left+15,content-32,11)
-  if(sectionTimes.length){
-    const times=sectionTimes.length<=8?sectionTimes.join("    "):"See the clips marked Listen again below."
-    top=paragraph("Listen again    "+times,top+4,left+15,content-32,10)
-  }
+  const top=paragraph(guide.summary,148,left+15,content-32,11)
   if(guide.explanation)paragraph(guide.explanation,top+5,left+15,content-32,10)
   text("Speech over time",left,275,15,true)
   text("Bar height shows the model score. It does not measure severity.",left,297,11,false,muted)

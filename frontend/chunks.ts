@@ -33,7 +33,7 @@ export async function requestReport(data:Result, signal:AbortSignal):Promise<str
     })
     if(!response.ok)return null
     const {summary}=await response.json()
-    return typeof summary==="string" && summary.length<=210 && summary.trim()?summary:null
+    return typeof summary==="string" && summary.length<=350 && !summary.includes("?") && summary.trim()?summary:null
   }catch{return null}
 }
 

@@ -92,7 +92,7 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
         <p aria-live="polite">{guide.summary}</p>
         {guide.sections.length>0 && <div className="replay-sections" role="group" aria-label="Replay marked sections">
           {guide.sections.map((s,i)=>
-            <button key={s.start} className={s===guide.focus?"suggested":""} aria-pressed={active(s)} onClick={()=>play(s.start,s.end)}
+            <button key={s.start} aria-pressed={active(s)} onClick={()=>play(s.start,s.end)}
               aria-label={(active(s)?"Stop":"Play")+" section "+(i+1)+", "+range(s)}>
               {active(s)?<Square/>:<Play/>}
               <span>{time(s.start)} – {time(s.end)}</span>
@@ -100,7 +100,7 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
         </div>}
         {guide.explanation && <p className="clip-count">{guide.explanation}</p>}
         {pending && <small role="status">Preparing your personalized summary…</small>}
-        {unavailable && <small role="status">AI summary unavailable. This guide uses your clip results directly.</small>}
+        {unavailable && <small role="status">This summary uses your clip results directly because the AI report was unavailable.</small>}
       </div>
       <div className="row chart-title">
         <h3>Speech over time</h3>
@@ -131,7 +131,7 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
             <span className={"clip-status "+s.kind}>{clipLabel(s)}</span>
           </button>)}
       </div>
-      <p className="caution">{report && "AI helped write the listening guide. Check it against the recording. "}{caution} Discuss any concerns with a speech-language professional.</p>
+      <p className="caution">{guide.generated && "AI helped write this summary. " }{caution} Discuss any concerns with a speech-language professional.</p>
     </>}
   </section>
 }

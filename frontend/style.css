@@ -95,7 +95,7 @@ audio{margin:13px 0}
 .listening .finding{color:#123d40;font-size:clamp(19px,2.2vw,23px);font-weight:750;letter-spacing:-.45px;line-height:1.4;margin-top:15px}
 .replay-sections{display:flex;flex-wrap:wrap;gap:10px;margin-top:17px}
 .replay-sections button{background:white;color:#075c54;border:1px solid #b6dcd5;min-height:44px;padding:9px 15px;border-radius:12px;font-size:14px;font-variant-numeric:tabular-nums}
-.replay-sections button.suggested,.replay-sections button[aria-pressed=true]{background:#08796e;color:white;border-color:#08796e}
+.replay-sections button[aria-pressed=true]{background:#08796e;color:white;border-color:#08796e}
 .replay-sections button:not(:disabled):hover{background:#075c54;color:white}
 .replay-sections button svg{width:15px;height:15px;fill:currentColor}
 .listening .clip-count{max-width:none;border-top:1px solid #cce4df;margin-top:17px;padding-top:12px;font-size:14px}
