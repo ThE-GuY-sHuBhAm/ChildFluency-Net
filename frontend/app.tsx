@@ -35,9 +35,9 @@ async function demoAudio(file:File, limit:number, autoStopped:boolean) {
 function Guide({more,demo}:{more:()=>void;demo:boolean}) {
   return <aside>
     <div className="guide">
-      <div className="eyebrow"><AudioLines size={18}/> Analysis guide</div>
-      <h2>How it works</h2>
-      <p>Vaani divides your recording into four-second clips. Replay any clip to listen for possible signs of stuttering.</p>
+      <div className="eyebrow"><AudioLines size={18}/> Listening guide</div>
+      <h2>Four seconds at a time</h2>
+      <p>Vaani divides your recording into clips. Select a clip to hear it, or replay adjacent highlights together.</p>
       <svg className="diagram" viewBox="0 0 308 116" role="img" aria-label="Three consecutive four-second clips covering twelve seconds of audio">
         {[0,1,2].map(i=><rect key={i} x={6+99*i} y="13" width="96" height="72" rx="9" fill="#5bd9bc" fillOpacity=".10" stroke={i===1?"#ffbf6b":"#79e7c6"}/>)}
         {Array.from({length:73},(_,i)=>{
@@ -47,7 +47,7 @@ function Guide({more,demo}:{more:()=>void;demo:boolean}) {
         })}
         {[0,4,8,12].map((n,i)=><text key={i} x={6+99*i} y="110" textAnchor={i===0?"start":i===3?"end":"middle"} fill="#d3e5e6" fontSize="11">{n}s</text>)}
       </svg>
-      <p>Amber marks clips to review. Open Research for detailed scores and overlapping windows.</p>
+      <p>In this example, the amber outline marks 4–8 seconds for review. A highlighted clip can contain several stutters or none at all.</p>
       <button className="link" onClick={more}>Understand the results <ArrowUpRight size={16}/></button>
     </div>
     <div className="privacy"><ShieldCheck size={23}/><div><strong>{demo?"Before you share":"Private by design"}</strong>
@@ -99,6 +99,7 @@ function App() {
   const [drag,setDrag]=useState(false)
   const [threshold,setThreshold]=useState(.5)
   const [file,setFile]=useState<File|null>(null)
+  const workspace=useRef<HTMLElement>(null)
   const [source,setSource]=useState("")
   const [error,setError]=useState("")
   const [busy,setBusy]=useState(false)
@@ -193,7 +194,11 @@ function App() {
         if(!r.ok){setError(typeof body.detail==="string"?body.detail:"Could not analyze this recording.");return}
         setData(body)
       }
-      requestAnimationFrame(()=>document.querySelector(".summary")?.scrollIntoView({behavior:"smooth",block:"start"}))
+      requestAnimationFrame(()=>{
+        const summary=document.querySelector<HTMLElement>(".summary")
+        summary?.focus({preventScroll:true})
+        summary?.scrollIntoView({block:"start"})
+      })
     } catch(e){
       if(!task.signal.aborted)setError(e instanceof Error && e.constructor===Error?e.message:"Could not reach Vaani. Please try again shortly.")
     } finally{controller.current=null;setProgress(null);setBusy(false)}
@@ -204,14 +209,17 @@ function App() {
       <nav><a href="#analysis" aria-current="page">Analyze</a>
       <button onClick={()=>more("Research")}>Research</button>
       <button onClick={()=>more("About")}>About</button></nav>
-      <div className={"status"+(info&&!offline?" on":"")}><i/>{offline?"Offline":info?"Model ready":"Connecting"}</div>
+      <div className={"status"+(info&&!offline?" on":"")} role="status"><i/>{offline?"Reconnecting":info?"Model ready":"Connecting"}</div>
     </div></header>
     <main className="wrap" id="analysis">
-      <div className="intro"><h1>Speech analysis</h1>
-        <p>Listen for possible breaks in the flow of speech in your recording.</p></div>
+      <div className="intro">
+        <h1>Review speech for signs of stuttering</h1>
+        <p>Find moments to replay, listen in context and download a summary.</p>
+      </div>
       <div className="layout">
-        <section className="card workspace">
-          <div className="tabs">
+        <section className="card workspace" aria-label="Recording" ref={workspace} tabIndex={-1}>
+          {demo && <p className="sample-rule"><ShieldCheck size={18}/> Use adult samples only. Keep children’s voices and patient recordings private.</p>}
+          <div className="tabs" role="group" aria-label="Audio source">
             <button disabled={recording||requesting||busy} aria-pressed={!recordMode} onClick={()=>{if(recordMode){choose();setRecordMode(false)}}}><Upload/> Upload file</button>
             <button disabled={busy} aria-pressed={recordMode} onClick={()=>{if(!recordMode){choose();setRecordMode(true)}}}><Mic/> Record audio</button>
           </div>
@@ -239,7 +247,7 @@ function App() {
             <small>{(file.size/1024/1024).toFixed(2)} MiB</small>
           </div>}
           <div className="row limits"><span><Clock3/> 4 sec – {secondsLimit%60===0?secondsLimit/60+" min":secondsLimit+" sec"}</span><span>Up to {fileLimit} MiB</span></div>
-          {demo && secondsLimit===60 && !busy && <p className="estimate">A one-minute recording takes about five minutes to analyze. Keep this tab open.</p>}
+          {demo && secondsLimit===60 && !busy && <p className="estimate">Longer recordings can take several minutes. Keep this tab open.</p>}
           <details>
             <summary><SlidersHorizontal/> Advanced settings <b>{threshold!==.5?"Custom":""}</b><ChevronDown/></summary>
             <p>Detection threshold <strong>{threshold.toFixed(2)}</strong></p>
@@ -270,26 +278,32 @@ function App() {
           <button className="primary" disabled={busy||!file||!info||offline||(demo&&!consent)} onClick={analyze}>
             {busy?<><LoaderCircle className="spin"/> Analyzing speech…</>:<>Analyze speech <ArrowRight/></>}
           </button>
-          {offline&&<p role="alert">Vaani is offline. Reconnecting automatically.</p>}
+          {(!info||offline)&&<p className="connection" role="status">Waiting for the analysis server. You can choose a recording while it starts.</p>}
         </section>
         <Guide demo={demo} more={()=>more("Understanding results")}/>
       </div>
-      {data && <Results data={data} audio={audio}/>}
-      <footer><span><Monitor/> {demo?"Public research demo":"Local research tool"} {info?" · "+(info.device==="cuda"?"GPU":"CPU"):""}{info?.precision==="int8"?" · INT8":""}</span>
+      {data && <Results data={data} audio={audio} onReset={()=>{
+        workspace.current?.focus({preventScroll:true})
+        workspace.current?.scrollIntoView({block:"start"})
+      }}/>}
+      <footer><span><Monitor/> Vaani v1.0 · {demo?"Public research demo":"Local research tool"} {info?" · "+(info.device==="cuda"?"GPU":"CPU"):""}{info?.precision==="int8"?" · INT8":""}</span>
         <span>For research use only. Results cannot diagnose a speech disorder.</span></footer>
     </main>
     <dialog ref={dialog} aria-label={page}>
       <div className="row"><h2>{page}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><X/></button></div>
       {page==="About"?<>
-        <p>Vaani explores how acoustic patterns and linguistic context relate to disfluency.</p>
+        <p>Vaani is a stuttering detection research project. Its goal is to help clinicians locate possible stuttering in children’s speech. The public demo accepts non-sensitive adult samples only.</p>
+        <p>Version 1.0 highlights four-second clips for listening. It cannot count individual stutters or tell repetitions, prolongations and blocks apart.</p>
         <p>Vaani uses a trained WavLM-Large model with fixed linguistic inputs. It does not transcribe speech or save recordings.</p>
         {demo && <p>With your separate permission, Gemini writes a new summary from this recording’s predictions. Google receives clip and overlapping window scores, timing, highlights and the threshold. Vaani sends no audio or filename to Google. Generated text can be wrong. Check the clips yourself.</p>}
         {!demo && <a className="text" href="/docs" target="_blank" rel="noreferrer">Local API documentation <ArrowUpRight/></a>}
       </>:page==="Research"?<>
         <p>Training starts with SEP-28k speech clips. The second stage uses time-aligned annotations from 23 UCLASS recordings by 20 speakers, including adults.</p>
-        <p>The original full-precision model was evaluated on 638 windows from four held-out speakers. At a threshold of 0.50, neutral linguistic inputs yielded F1 0.939 and specificity 40.8%. The model flagged 42 of 71 negative windows.</p>
-        {info?.precision==="int8"&&<p>This demo uses an experimental quantized copy. Individual scores and flags can differ from the original.</p>}
-        <p>Most validation windows contained disfluencies. Results on this small sample may not generalize to other speakers, children or recording conditions.</p>
+        <p>We tested 638 four-second windows from four held-out speakers at the default threshold. Most windows contained disfluencies.</p>
+        {info?.precision==="int8"
+          ? <p>The web model highlighted 514 of 567 positive windows. It also highlighted 41 of 71 negative windows. Listen to the recording to check each suggestion.</p>
+          : <p>The original full-precision model highlighted 539 of 567 positive windows and 42 of 71 negative windows with fixed linguistic inputs.</p>}
+        <p>These figures measure four-second windows. They cannot tell us how accurately Vaani counts individual stutters. Results may differ for other speakers or recording conditions.</p>
       </>:<>
         <p>Personal shows consecutive clips starting at 0, 4, 8 seconds and so on. Amber marks clips to revisit. Green means no highlight. Gray clips were too quiet or too short to score. All clips can be replayed.</p>
         <p>Research adds overlapping windows starting at 2, 6, 10 seconds and so on. Each score represents how strongly the model associates one four-second window with stuttering-like disfluency. It cannot identify the exact moment of an event.</p>

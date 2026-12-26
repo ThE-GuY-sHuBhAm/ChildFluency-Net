@@ -6,6 +6,7 @@ export async function createReport(guide:Overview) {
   const pdf=await PDFDocument.create()
   pdf.setTitle("Vaani | Your speech overview")
   pdf.setAuthor("Vaani")
+  pdf.setCreator("Vaani Web v1.0")
   const regular=await pdf.embedFont(StandardFonts.Helvetica)
   const bold=await pdf.embedFont(StandardFonts.HelveticaBold)
   const ink=rgb(.07,.19,.24), muted=rgb(.27,.37,.43), teal=rgb(.02,.42,.38)

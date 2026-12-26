@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from "react"
 import { BookOpen, ChartColumn, Download, Headphones, Play, Printer, Square } from "lucide-react"
 import { requestReport, type Result } from "./chunks"
-import { barHeight, caution, clipLabel, kinds, labels, overview, range, time, type Span } from "./overview"
+import { barHeight, caution, clipLabel, kinds, labels, listeningList, overview, range, time, type Span } from "./overview"
 
 const pct = (n:number) => (n*100).toFixed(1)+"%"
 function save(blob:Blob,name:string) {
@@ -12,7 +12,7 @@ function save(blob:Blob,name:string) {
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 
-export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioElement|null>}) {
+export function Results({data,audio,onReset}:{data:Result;audio:RefObject<HTMLAudioElement|null>;onReset:()=>void}) {
   const [report,setReport]=useState<string|null|undefined>(undefined)
   useEffect(()=>{
     if(!data.reportReference)return
@@ -29,6 +29,7 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
   const unavailable=data.reportReference===null || report===null
   const guide=useMemo(()=>overview(data,report),[data,report])
   const [research,setResearch]=useState(false)
+  const [markedOnly,setMarkedOnly]=useState(false)
   const [playing,setPlaying]=useState<{start:number;end:number}|null>(null)
   const [error,setError]=useState("")
   const [saving,setSaving]=useState(false)
@@ -73,7 +74,7 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
     }catch{setError("The PDF could not be created. Please try again or use your browser’s Print option.")}
     finally{setSaving(false)}
   }
-  return <section className="card summary" aria-label="Analysis results">
+  return <section className="card summary" aria-label="Analysis results" tabIndex={-1}>
     <div className="row result-nav">
       <div className="tabs" role="group" aria-label="Results view">
         <button aria-pressed={!research} onClick={()=>setResearch(false)}><BookOpen/> Personal</button>
@@ -106,7 +107,7 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
         <h3>Speech over time</h3>
         {playing && <button className="text now" onClick={()=>audio.current?.pause()}><Square/> Stop · {range(playing)}</button>}
       </div>
-      <p>Play a bar to hear one clip. Taller bars show higher scores, which cannot tell you how severe a stutter is.</p>
+      <p>Select a bar to play its clip. Amber marks possible signs of stuttering. Bar height shows the model score and cannot measure severity.</p>
       <div className="legend">{kinds.map(k=>
         <span key={k}><i className={k}/>{labels[k]} <b>{guide.counts[k]}</b></span>)}</div>
       <div className="track" role="group" aria-label="Clip playback">
@@ -121,18 +122,26 @@ export function Results({data,audio}:{data:Result;audio:RefObject<HTMLAudioEleme
       </div>
       <div className="row scale"><span>0:00</span><span>{time(guide.duration)}</span></div>
       {guide.notes.map(note=><p className="clip-note" key={note}>{note}</p>)}
-      <div className="clip-heading row"><h3>All clips ({clips.length})</h3><small>4 seconds per full clip</small></div>
-      <div className="clip-list">
-        {clips.map((s,i)=>
+      <div className="clip-heading row">
+        <h3 aria-live="polite">{markedOnly?"Highlighted clips ("+guide.counts.review+")":"All clips ("+clips.length+")"}</h3>
+        {guide.counts.review>0 && guide.counts.review<clips.length &&
+          <button className="filter" aria-controls="clip-list" aria-pressed={markedOnly}
+            onClick={()=>{audio.current?.pause();setMarkedOnly(!markedOnly)}}>Highlights only</button>}
+      </div>
+      <div className="clip-list" id="clip-list">
+        {listeningList(clips,markedOnly).map(({clip:s,number})=>
           <button key={s.start} className="listen" aria-pressed={active(s)} onClick={()=>play(s.start,s.end)}
-            aria-label={(active(s)?"Stop":"Play")+" clip "+(i+1)+", "+range(s)+", "+clipLabel(s)}>
+            aria-label={(active(s)?"Stop":"Play")+" clip "+number+", "+range(s)+", "+clipLabel(s)}>
             <span className="clip-play">{active(s)?<Square/>:<Play/>}</span>
-            <span className="clip-id">Clip {i+1}<b>{range(s)}</b></span>
+            <span className="clip-id">Clip {number}<b>{range(s)}</b></span>
             <span className={"clip-status "+s.kind}>{clipLabel(s)}</span>
           </button>)}
       </div>
       <p className="caution">{guide.generated && "AI helped write this summary. " }{caution} Discuss any concerns with a speech-language professional.</p>
     </>}
+    <div className="result-end">
+      <button className="text" onClick={()=>{audio.current?.pause();onReset()}}>Back to recording</button>
+    </div>
   </section>
 }
 

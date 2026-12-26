@@ -34,7 +34,16 @@ p,small,.limits{color:var(--muted);font-size:14px;line-height:1.65}
 .layout{display:grid;grid-template-columns:1.72fr 1fr;gap:26px}
 .card,.guide{border-radius:22px;padding:30px;min-width:0}
 .card{background:white;border:1px solid var(--line);box-shadow:0 4px 13px #163e5206}
-.workspace{display:flex;flex-direction:column}
+.workspace{display:flex;flex-direction:column;scroll-margin-top:18px}
+.workspace:focus,.summary:focus{outline:none}
+.sample-rule{display:flex;align-items:center;gap:9px;font-size:13px;color:#365867;margin-bottom:16px;line-height:1.5}
+.sample-rule svg{flex:none;color:var(--green)}
+.connection{font-size:13px;margin-top:12px}
+.filter{font-size:13px;min-height:36px;padding:7px 13px;border:1px solid #accbc8;border-radius:20px;color:#07665d}
+.filter[aria-pressed=true],.filter[aria-pressed=true]:hover{background:#086b60;color:white;border-color:#086b60}
+.result-end{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
+.result-end button{min-height:36px}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 .tabs{display:flex;padding:5px;background:#eff3f5;border-radius:13px;gap:4px;margin-bottom:22px}
 .tabs button{flex:1;height:43px;font-size:14px;color:var(--muted);border-radius:9px}
 .tabs button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #162e401c;color:var(--green)}
@@ -180,6 +189,7 @@ dialog p,dialog a{margin-top:16px}
   .metrics{padding:14px;font-size:12px}.metrics b{font-size:20px}
 }
 @media print{
+  .result-end,.sample-rule,.connection{display:none}
   .layout,.result-nav,.now{display:none!important}
   .track button,.listen,.replay-sections button{display:flex!important;print-color-adjust:exact}
   .legend i,.listening,.track span,.clip-status{print-color-adjust:exact}

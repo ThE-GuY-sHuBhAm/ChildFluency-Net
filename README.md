@@ -1,14 +1,27 @@
-# Vaani
+# Vaani · Stuttering detection and speech review
 
-[Open the live demo](https://vaani-web-3050.onrender.com/) · [Web interface](frontend/) · [Inference API](src/api/) · [Research models](src/models/)
+[Live demo](https://vaani-web-3050.onrender.com/) · [Setup](#local-setup) · [HTTP API](#http-api) · [Research findings](RESEARCH.md) · [v1.0 release notes](CHANGELOG.md)
 
-Vaani is a **stuttering detection platform** designed to help speech-language clinicians identify where a child may be stuttering in a recording.
+Vaani is a stuttering detection research platform. Its long-term goal is to help speech-language clinicians locate possible moments of stuttering in a child’s speech.
 
-Vaani analyzes overlapping four-second segments and marks possible moments of stuttering on a timeline. Clinicians can replay each highlighted section in context and use their judgment to determine what they hear.
+**Vaani Web v1.0** marks four-second clips for review. A listener can replay a single clip or a continuous highlighted section, read a summary, and export a PDF or the underlying window scores. The web model cannot count individual stutters or distinguish repetitions, prolongations and blocks.
 
 > **Research use only.** Highlights are approximate. Vaani can flag ordinary pauses and miss moments of stuttering. It cannot diagnose stuttering or measure its severity. It provides no treatment or cure.
 >
 > **Public demo · Adults only.** Audio is sent to a hosted server for analysis. Use only adult recordings with the speaker's permission. Do not upload children's voices or sensitive information.
+
+![Vaani v1.0 running locally in the public demo configuration, with audio selection and a four-second listening guide](docs/images/vaani-v1.png)
+
+[Mobile view](docs/images/vaani-mobile-v1.png) · [Browser source](frontend/) · [Inference service](src/api/) · [Training pipeline](src/models/)
+
+## What v1.0 includes
+
+| Component | Release status |
+| --- | --- |
+| Web application | React and FastAPI, up to 60 seconds per recording on the hosted demo |
+| Inference | Private epoch 24 WavLM-based INT8 archive, CPU inference, fixed linguistic inputs |
+| Reporting | Built-in summary, optional Gemini wording with consent, PDF and CSV downloads |
+| Event-level research | Separate offline experiments. No event detector or private weights are distributed with this release. |
 
 ## Getting started
 
@@ -23,7 +36,7 @@ The default branch, `main`, contains the web app and the ChildFluency-Net resear
 
 1. Choose **Upload file** or **Record audio**. Use 4–60 seconds of audio, up to 16 MiB. The file picker accepts WAV, MP3, FLAC, M4A, OGG, WebM, AAC and MP4. Decoding depends on the browser. Microphone recording requires browser permission.
 2. Preview the audio, confirm permission and select **Analyze speech**. Keep the tab open while the app processes the recording. Longer recordings require several requests. The progress display shows when the app is waiting for the server.
-3. In **Personal**, select a numbered bar or a clip to replay it. Amber means **Listen again**, green means **No highlight**, and gray means **Not analyzed**. Download the listening guide as a PDF.
+3. In **Personal**, select a numbered bar or a clip to replay it. Amber means **Listen again**, green means **No highlight**, and gray means **Not analyzed**. When some clips are highlighted, **Highlights only** narrows the list without changing the timeline, clip numbers, summary or PDF.
 4. In **Research**, select a bar to hear its four-second window, inspect the score, export a CSV or print the results. Changing views reuses the existing analysis.
 
 **How to interpret a result.** A 10-second recording gives Personal two full clips (0–4 and 4–8 seconds) and a playable, unscored ending (8–10 seconds). Research also checks 2–6 and 6–10 seconds. Only scored clips count toward the Personal summary. A result of `22/22` means all 22 scored windows reached the selected threshold. It says nothing about the number of events or the percentage of syllables affected. The default threshold is 0.50. Advanced settings allow 0.10–0.90 in steps of 0.05.
@@ -110,7 +123,7 @@ These commands use Windows PowerShell, Git, Node.js 24 with npm, and 64-bit Pyth
 ### Build and test without a model
 
 ```powershell
-git clone --branch main --single-branch https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net.git vaani-web
+git clone --depth 1 --branch v1.0 https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net.git vaani-web
 Set-Location vaani-web
 node --version
 npm.cmd --prefix frontend ci --no-audit --no-fund
@@ -187,7 +200,7 @@ The web demo serves the UI and API on the same origin. Interactive OpenAPI docum
 | GET | `/health` | Process status, model-loaded flag and device |
 | GET | `/ready` | Health response when loaded, otherwise HTTP 503 |
 | POST | `/report` | Opt-in Gemini report for a completed recording. Returns `summary` as text or null on provider failure. |
-| GET | `/model/info` | Model metadata, sample rate, window and stride, request and recording limits |
+| GET | `/model/info` | Application version (`app_version`), model metadata, sample rate, window and stride, request and recording limits |
 | POST | `/predict?threshold=0.5` | Scores for one PCM request. Optional threshold ranges from 0 to 1 inclusive. |
 
 ### Report contract

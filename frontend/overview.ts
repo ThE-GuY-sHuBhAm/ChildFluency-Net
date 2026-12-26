@@ -2,6 +2,11 @@ import type { Result } from "./chunks"
 
 export type Span = {start:number; end:number; kind:"review"|"clear"|"unscored"; score:number|null}
 export const labels = {review:"Listen again", clear:"No highlight", unscored:"Not analyzed"}
+// Preserve the original clip number and time when narrowing the listening list.
+export function listeningList(clips:Span[], markedOnly:boolean) {
+  return clips.map((clip,i)=>({clip,number:i+1}))
+    .filter(({clip})=>!markedOnly || clip.kind==="review")
+}
 export const time = (seconds:number) => {
   const n=Math.floor(seconds)
   const tenths=Math.floor((seconds-n)*10+1e-6)

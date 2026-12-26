@@ -147,3 +147,12 @@ node_modules/
 *.aac
 *.mp4
 *.parquet
+*.weights
+*.sqlite3
+*.sqlite3-*
+*.onnx.data
+*.tflite
+*.joblib
+*.pkl
+*.rar
+*.bundle

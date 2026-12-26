@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { overview, range, clipLabel, barHeight } from "../frontend/overview.ts"
+import { overview, range, clipLabel, barHeight, listeningList } from "../frontend/overview.ts"
 import { createReport } from "../frontend/report.ts"
 import { createRequire } from "node:module"
 const { PDFDocument } = createRequire(new URL("../frontend/package.json",import.meta.url))("pdf-lib")
@@ -66,6 +66,7 @@ test("the personal PDF opens and fits a full minute on one page",async()=>{
     const bytes=await createReport(model)
     const pdf=await PDFDocument.load(bytes)
     assert.equal(pdf.getTitle(),"Vaani | Your speech overview")
+    assert.equal(pdf.getCreator(),"Vaani Web v1.0")
     if(duration<=60)assert.equal(pdf.getPageCount(),1)
     else assert.ok(pdf.getPageCount()>=2)
   }
@@ -102,4 +103,14 @@ test("summary describes isolated and consecutive clips in order",()=>{
   assert.match(g.summary,/0:00 to 0:04 and 0:08 to 0:20/)
   assert.deepEqual(g.sections.map(range),["0:00 - 0:04","0:08 - 0:20"])
   assert.deepEqual(overview(sample(12,[0,8],[0,8])).sections.map(range),["0:00 - 0:04","0:08 - 0:12"])
+})
+
+test("the highlight filter keeps original clip numbers, boundaries and report data",()=>{
+  const guide=overview(sample(22,[0,4,8,16],[4,16]))
+  const original=structuredClone(guide)
+  assert.deepEqual(listeningList(guide.clips,true).map(({number,clip})=>[number,clip.start,clip.end]),
+    [[2,4,8],[5,16,20]])
+  assert.deepEqual(listeningList(guide.clips,false).map(r=>r.clip),guide.clips)
+  assert.deepEqual(guide,original)
+  assert.deepEqual(listeningList(overview(sample(8,[0,4])).clips,true),[])
 })

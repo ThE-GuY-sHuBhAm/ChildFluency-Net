@@ -121,7 +121,7 @@ async def lifespan(app: FastAPI):
         app.state.model = None
 
 
-app = FastAPI(title="Vaani", lifespan=lifespan, openapi_url=None if PUBLIC else "/openapi.json")
+app = FastAPI(title="Vaani", version="1.0.0", lifespan=lifespan, openapi_url=None if PUBLIC else "/openapi.json")
 
 
 @app.middleware("http")
@@ -166,7 +166,7 @@ def ready():
 @app.get("/model/info")
 def model_info():
     ready()
-    return app.state.info
+    return {**app.state.info, "app_version": app.version}
 
 
 def wants_report(request: Request):

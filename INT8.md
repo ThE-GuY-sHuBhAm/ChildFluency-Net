@@ -1,4 +1,6 @@
-# Vaani experimental CPU demo
+# Vaani Web v1.0 · Private INT8 deployment
+
+The release tag is `v1.0`. Check that `GET /model/info` returns `app_version` equal to `1.0.0`, `precision` equal to `int8` and `epoch` equal to `24`. The application version and training epoch are separate identifiers. Keep the same verified archive when updating the web interface. The offline event detectors use a different input and output pipeline.
 
 ## Private inference archive
 
