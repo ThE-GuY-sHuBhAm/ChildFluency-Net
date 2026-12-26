@@ -1,10 +1,31 @@
 # Vaani research findings
 
-[Vaani Web v1.0](README.md) supports listening and review. The live model answers a question about a four-second window. The later event detectors try to assign a type and a start and end time to each individual event. Their metrics have different units and cannot be compared directly.
+[Vaani Web v1.1](README.md) supports listening and review. The live detector flags four-second windows. The later event detectors try to assign a type and a start and end time to each individual event. Their metrics have different units and cannot be compared directly.
 
-## Web model
+## v1.1 selection
 
-The serving path uses a quantized copy of the epoch 24 checkpoint. The [INT8 runtime](src/api/int8.py) runs the acoustic network on CPU with six fixed linguistic inputs. The browser groups the results on a recording timeline. No transcription or event classification is needed for this path.
+The [four-model comparison](README.md#why-m9-guarded) uses the first 31.56–60 seconds of 23 recordings from [Project Boli](https://github.com/projectboli/Project_Boli_Dataset/tree/797ce2f3132b8cb9cc17ff12b3d0e9d977a2f432). A target annotation needed 80 ms of overlap with a window. The benchmark has been used in earlier milestones. This is a retrospective selection exercise with repeated speakers and overlapping windows. It is unsuitable as an independent clinical validation.
+
+All candidates used identical four-second inputs at a two-second stride and a common signal filter. The two INT8 candidates shared byte-identical encoder stages during evaluation and used their own heads and thresholds (0.50 and approximately 0.696). M6 used its stored bands. M9 used its original guarded rule. We verified v1.1 decisions and sound repetition flags against the offline reference for all 538 usable windows. No thresholds were fit on these recordings.
+
+| Candidate | First three-window batch | Peak process RSS after first batch | Ten batches, 29 windows |
+| --- | ---: | ---: | ---: |
+| v1.0 INT8 | 56.10 s | 182.3 MiB | 599.39 s |
+| B+ speaker-balanced | 53.09 s | 183.1 MiB | First batch only |
+| M6 Combined | 0.39 s | 86.3 MiB | 2.90 s |
+| M9 Guarded | 5.09 s | 167.4 MiB | 51.10 s |
+
+These are single local Linux Docker runs capped at 0.1 CPU and 512 MiB with synthetic input, one inference thread and read-only mounts. Timing begins after initialization. The INT8 runtimes reload network sections per batch. File access and machine load affect these numbers. The separate v1.1 API test processed a full synthetic minute in 81.5 seconds including rate limiting and peaked at 264.8 MiB of container memory. These measurements do not predict hosted response times.
+
+### Boundaries and patterns
+
+Of 93 shared two-second spans between consecutive highlighted windows, 47 overlapped an annotated event by at least 80 ms. Replay controls therefore describe only the common audio. They do not claim a precise onset or end.
+
+In the original 540-window evaluation, 16 of 29 sound repetition cues matched a label. The detector missed 74 labeled windows. Only 15 of 84 prolongation cues and 21 of 146 block cues matched. Research offers an optional experimental repetition cue and separate manual notes for all three patterns. The Personal view and Gemini receive no subtype labels. No event count is reported.
+
+## v1.0 Web model
+
+The earlier serving path used a quantized copy of the epoch 24 checkpoint. The [INT8 runtime](src/api/int8.py) runs the acoustic network on CPU with six fixed linguistic inputs. The browser groups the results on a recording timeline. No transcription or event classification is needed for this path.
 
 The offline comparison used the same 638 four-second validation windows from four held-out speakers, fixed inputs of 0.5 and a decision threshold of 0.50. The 567 positive windows account for almost 89% of this set. The high positive share makes accuracy and F1 alone poor guides to false alarms.
 

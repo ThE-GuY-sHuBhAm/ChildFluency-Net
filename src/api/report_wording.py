@@ -36,7 +36,8 @@ def extend(previous, threshold, seconds, windows):
     count = 1 + (int(seconds) - 4) // 2
     if count < 1 or len(scores) + count > 29 or len(_pending) >= 100:
         return None
-    by_start = {w.start_sec: w.sld_prob for w in windows}
+    # Guarded decisions cannot be reconstructed from a single score cutoff.
+    by_start = {w.start_sec: (w.sld_prob, getattr(w, "prediction", None)) for w in windows}
     scores.extend(by_start.get(i * 2) for i in range(count))
     ref = secrets.token_urlsafe(24)
     _pending[ref] = (threshold, scores)
@@ -52,11 +53,14 @@ def consume(ref, duration):
     if not 4 <= duration <= 60 or len(scores) != 1 + math.floor((duration - 4) / 2):
         return None
     clips, offsets = [], []
-    for i, score in enumerate(scores):
+    for i, entry in enumerate(scores):
+        score, decision = entry if entry is not None else (None, None)
         start = i * 2
         item = {"start": start, "end": start + 4, "score": score,
                 "status": "quiet" if score is None else
-                          "highlighted" if score >= threshold else "below_threshold"}
+                          "uncertain" if decision == "uncertain" else
+                          "highlighted" if decision == "SLD" or
+                          (decision is None and score >= threshold) else "below_threshold"}
         (offsets if i % 2 else clips).append(item)
     if duration % 4:
         clips.append({"start": int(duration // 4) * 4, "end": duration,
@@ -72,12 +76,14 @@ def consume(ref, duration):
         else:
             sections.append([clip["start"], clip["end"]])
     analyzed = sum(c["score"] is not None for c in clips)
-    if not analyzed:
+    uncertain = [c for c in clips if c["status"] == "uncertain"]
+    if not analyzed or (uncertain and not flagged):
         # An overlapping research window cannot stand in for a Personal clip.
         return None
     ranges = [f"{a//60}:{a%60:02d} to {b//60}:{b%60:02d}" for a, b in sections]
     return {"duration_seconds": duration, "threshold": threshold, "total_clips": len(clips),
             "analyzed_clips": analyzed, "flagged_clips": len(flagged),
+            "uncertain_clips": len(uncertain),
             "clip_frequency": f"{len(flagged)} of {analyzed}",
             "sections_seconds": sections, "marked_ranges": ranges,
             "clips": clips, "overlapping_windows": offsets}
@@ -102,6 +108,10 @@ Put this fraction and 'possible signs of stuttering' in a short opening sentence
 (no more than 90 characters). End it with a period. Use at least one more sentence.
 This fraction counts marked clips, never individual stutters or time spent stuttering.
 Then describe where those clips fall in the recording in chronological order.
+Use the supplied statuses, never infer a highlight from the numeric scores.
+The checked total includes uncertain clips. They do not count as highlights.
+The app adds a separate sentence for uncertain clips. Do not interpret them
+or describe any unmarked audio as clear, smooth or free of stuttering.
 Mention EVERY range in marked_ranges exactly once, verbatim, including both ends.
 Describe separated parts as separate. The ranges show the clips checked, not
 precise event boundaries. If none were marked, report that without asserting
@@ -140,6 +150,8 @@ def validate(text, data):
     lead, _, details = text.partition(". ")
     if (not details or len(lead) > 96 or not re.search(frequency, lead, re.I)
             or "possible signs of stuttering" not in lead.lower()):
+        return None
+    if re.search(r"\b(?:clear|smooth|uncertain|unclear|unsure|confident|certain|definite|normal|remaining|rest)\b", text, re.I):
         return None
     if data["flagged_clips"] and re.search(r"\b(?:no|none|never|not)\b", text, re.I):
         return None

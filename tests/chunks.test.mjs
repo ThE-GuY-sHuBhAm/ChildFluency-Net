@@ -103,3 +103,10 @@ test("opt-in joins chunks in sequence and sends only the final reference and dur
   globalThis.fetch.mock.mockImplementation(async()=>new Response(null,{status:503}))
   assert.equal(await requestReport(result,signal),null)
 })
+test("guarded mode returns a playable check-audio result for unusable input",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>new Response(null,{status:422,headers:{"X-Vaani-Silence":"1"}}))
+  const result=await analyzeDemo(new ArrayBuffer(8*32000),8,.775,new AbortController().signal,()=>{},false,true)
+  assert.deepEqual(result.window_scores,[])
+  assert.equal(result.positive_rate,0)
+  assert.equal(result.duration_sec,8)
+})

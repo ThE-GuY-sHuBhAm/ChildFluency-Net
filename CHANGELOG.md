@@ -1,5 +1,12 @@
 # Vaani Web release notes
 
+## v1.1
+
+- Switched the hosted demo to the private M9 Guarded CPU model. The old Dockerfile name remains compatible with the existing Render service. The v1.0 tag and archive are retained separately.
+- Replaced the web threshold slider with fixed decision bands. API clients should omit the threshold parameter and read each window's prediction. See the [comparison and trade-offs](RESEARCH.md).
+- Added uncertain and unusable audio states, including a playable timeline when no clip can be scored. Both built-in and opt-in reports use server decisions. The PDF includes uncertainty.
+- Added two-second overlap playback, listener notes and optional experimental sound repetition cues in Research. Automatic block and prolongation labels and exact counts remain unavailable.
+
 ## v1.0
 
 The first tagged research demo uses the same private INT8 model and default threshold as the preceding deployment.

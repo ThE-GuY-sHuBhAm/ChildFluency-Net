@@ -6,12 +6,12 @@ export async function createReport(guide:Overview) {
   const pdf=await PDFDocument.create()
   pdf.setTitle("Vaani | Your speech overview")
   pdf.setAuthor("Vaani")
-  pdf.setCreator("Vaani Web v1.0")
+  pdf.setCreator("Vaani Web v1.1")
   const regular=await pdf.embedFont(StandardFonts.Helvetica)
   const bold=await pdf.embedFont(StandardFonts.HelveticaBold)
   const ink=rgb(.07,.19,.24), muted=rgb(.27,.37,.43), teal=rgb(.02,.42,.38)
   const tint=rgb(.92,.97,.96), white=rgb(1,1,1)
-  const colors={review:rgb(.91,.59,.16),clear:rgb(.13,.62,.55),unscored:rgb(.76,.8,.82)}
+  const colors={review:rgb(.91,.59,.16),clear:rgb(.13,.62,.55),uncertain:rgb(.48,.39,.76),unscored:rgb(.76,.8,.82)}
   const width=595, height=842, left=44, content=width-2*left
   let page=pdf.addPage([width,height])
   function box(x:number,top:number,w:number,h:number,color=teal){
@@ -60,9 +60,9 @@ export async function createReport(guide:Overview) {
     if(step>=17)text(String(i+1),left+(i+.5)*step-5,373,9,false,muted)
   })
   kinds.forEach((kind,i)=>{
-    const x=left+i*168
+    const x=left+[0,151,258,383][i]
     box(x,404,10,10,colors[kind])
-    text(labels[kind]+"  "+guide.counts[kind],x+16,400,11,true)
+    text(labels[kind]+"  "+guide.counts[kind],x+16,400,10,true)
   })
   let y=428
   for(const note of guide.notes)y=paragraph(note,y,left,content,10)+1
@@ -82,7 +82,7 @@ export async function createReport(guide:Overview) {
     box(x,y+3,8,8,colors[clip.kind])
     text(String(i+1),x+14,y,10,true,muted)
     text(range(clip),x+38,y,10,true)
-    text(clipLabel(clip),x+144,y,10,false,muted)
+    text(clipLabel(clip),x+132,y,10,false,muted)
     if(i%2===1)y+=20
   })
   box(left,697,content,70,ink)

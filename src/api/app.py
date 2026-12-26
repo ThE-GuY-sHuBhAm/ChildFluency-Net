@@ -22,8 +22,11 @@ from pydantic import BaseModel
 
 from src.api import report_wording
 
-INT8 = os.getenv("VAANI_INT8", "0") == "1"
-if INT8:
+GUARDED = os.getenv("VAANI_GUARDED", "0") == "1"
+INT8 = not GUARDED and os.getenv("VAANI_INT8", "0") == "1"
+if GUARDED:
+    from src.api.guarded import GuardedModel, HIGH, LOW, valid_signal
+elif INT8:
     from src.api.int8 import Int8Model
 else:
     import torch
@@ -38,15 +41,15 @@ MIN_RMS = PARAMS["data"]["min_rms"]
 MAX_BYTES = 50 * 1024 * 1024
 MAX_SECONDS = 300
 PUBLIC = os.getenv("VAANI_PUBLIC_DEMO", "0") == "1"
-if (INT8 or os.getenv("RENDER") == "true") and not PUBLIC:
-    raise RuntimeError("Render and the INT8 runtime require VAANI_PUBLIC_DEMO=1.")
+if (GUARDED or INT8 or os.getenv("RENDER") == "true") and not PUBLIC:
+    raise RuntimeError("Render and ONNX runtimes require VAANI_PUBLIC_DEMO=1.")
 DEMO_SECONDS = int(os.getenv("VAANI_DEMO_SECONDS", "30"))
 if not 4 <= DEMO_SECONDS <= 30:
     raise RuntimeError("VAANI_DEMO_SECONDS must be between 4 and 30.")
 DEMO_BYTES = DEMO_SECONDS * TARGET_SR * 2
 DEMO_SHA256 = "a462f178e3b07462c3e2e6264b9ec9fa4ed52f5498682fcd005e5f5c17e2b439"
 recent = deque()
-MODEL_FILE = "vaani-int8.zip" if INT8 else "stage2_fyp_best.pt"
+MODEL_FILE = "vaani-guarded-v11.zip" if GUARDED else "vaani-int8.zip" if INT8 else "stage2_fyp_best.pt"
 CHECKPOINT = Path(os.getenv("DISFLUENCY_CHECKPOINT", ROOT / "models" / MODEL_FILE))
 log = logging.getLogger("uvicorn.error")
 busy = threading.Lock()
@@ -59,7 +62,7 @@ def checkpoint_path():
     repo = os.getenv("VAANI_MODEL_REPO")
     if not PUBLIC or not repo:
         raise RuntimeError(f"FYP checkpoint missing at {CHECKPOINT}. Set DISFLUENCY_CHECKPOINT.")
-    revision = os.getenv("VAANI_MODEL_REVISION", "")
+    revision = os.getenv("VAANI_GUARDED_REVISION" if GUARDED else "VAANI_MODEL_REVISION", "")
     token = os.getenv("VAANI_MODEL_TOKEN")
     if not token or not re.fullmatch("[a-fA-F0-9]{40}", revision):
         raise RuntimeError("Set a private model read token and a 40-character model commit ID.")
@@ -76,17 +79,20 @@ async def lifespan(app: FastAPI):
     app.state.model = None
     checkpoint = checkpoint_path()
     if PUBLIC:
-        expected = os.environ.get("VAANI_INT8_SHA256") if INT8 else DEMO_SHA256
+        expected = (os.getenv("VAANI_GUARDED_SHA256") if GUARDED else
+                    os.getenv("VAANI_INT8_SHA256") if INT8 else DEMO_SHA256)
         if not expected:
-            raise RuntimeError("Set VAANI_INT8_SHA256 to the verified INT8 archive digest.")
+            raise RuntimeError("Set the verified SHA-256 digest for this ONNX release.")
         with checkpoint.open("rb") as f:
             if hashlib.file_digest(f, "sha256").hexdigest() != expected.lower():
                 raise RuntimeError("Vaani demo checkpoint failed integrity verification.")
     elif not shutil.which("ffmpeg"):
         raise RuntimeError("FFmpeg must be installed and on PATH.")
-    if INT8:
-        app.state.model = Int8Model(checkpoint)
-        app.state.info = dict(checkpoint=checkpoint.name, epoch=24, device="cpu", precision="int8",
+    if GUARDED or INT8:
+        app.state.model = GuardedModel(checkpoint) if GUARDED else Int8Model(checkpoint)
+        details = (dict(detector="M9 Guarded", precision="fp32", low=LOW, high=HIGH)
+                   if GUARDED else dict(epoch=24, precision="int8"))
+        app.state.info = dict(checkpoint=checkpoint.name, **details, device="cpu",
                               public_demo=True, window_sec=WINDOW_SEC, stride_sec=STRIDE_SEC,
                               target_sr=TARGET_SR, max_seconds=DEMO_SECONDS, max_bytes=DEMO_BYTES,
                               max_recording_seconds=60, gemini_reports=report_wording.enabled())
@@ -121,7 +127,7 @@ async def lifespan(app: FastAPI):
         app.state.model = None
 
 
-app = FastAPI(title="Vaani", version="1.0.0", lifespan=lifespan, openapi_url=None if PUBLIC else "/openapi.json")
+app = FastAPI(title="Vaani", version="1.1.0", lifespan=lifespan, openapi_url=None if PUBLIC else "/openapi.json")
 
 
 @app.middleware("http")
@@ -170,7 +176,7 @@ def model_info():
 
 
 def wants_report(request: Request):
-    return (INT8 and report_wording.enabled() and
+    return ((GUARDED or INT8) and report_wording.enabled() and
             request.headers.get("x-vaani-report") == report_wording.CONSENT and
             request.headers.get("x-vaani-consent") == "adult-sample")
 
@@ -204,6 +210,7 @@ class WindowScore(BaseModel):
     end_sec: float
     sld_prob: float
     prediction: str
+    repetition_cue: bool = False
 
 
 class PredictionResponse(BaseModel):
@@ -263,11 +270,20 @@ def predict_windows(audio, model, device, threshold):
     stride = int(STRIDE_SEC * TARGET_SR)
     starts = [s for s in range(0, len(audio) - width + 1, stride)
               if np.sqrt(np.mean(audio[s:s + width] ** 2)) >= MIN_RMS]
+    if GUARDED:
+        starts = [s for s in starts if valid_signal(audio[s:s + width])]
     scores = []
-    size = 14 if INT8 else 4
+    size = 3 if GUARDED else 14 if INT8 else 4
     for offset in range(0, len(starts), size):
         batch = starts[offset:offset + size]
         windows = np.stack([audio[s:s + width] for s in batch])
+        if GUARDED:
+            probs, labels, cues = model.predict(windows)
+            for s, prob, label, cue in zip(batch, probs, labels, cues):
+                scores.append(WindowScore(window_idx=len(scores), start_sec=s / TARGET_SR,
+                                          end_sec=(s + width) / TARGET_SR, sld_prob=prob,
+                                          prediction=label, repetition_cue=bool(cue)))
+            continue
         probs = model.evaluate(windows)[0] if INT8 else torch_scores(model, windows, device)
         for s, prob in zip(batch, probs):
             scores.append(WindowScore(window_idx=len(scores), start_sec=s / TARGET_SR,
@@ -280,7 +296,7 @@ def analyze(audio, filename, threshold, return_windows, started):
     try:
         scores = predict_windows(audio, app.state.model, app.state.info["device"], threshold)
         if not scores:
-            raise HTTPException(422, "No audible windows found. Try a clearer recording.",
+            raise HTTPException(422, "Check audio. No usable four-second clips found.",
                                 headers={"X-Vaani-Silence": "1"})
         count = sum(w.prediction == "SLD" for w in scores)
         elapsed = round(time.monotonic() - started, 2)
@@ -290,7 +306,8 @@ def analyze(audio, filename, threshold, return_windows, started):
                     positive_rate=count / len(scores),
                     mean_window_score=sum(w.sld_prob for w in scores) / len(scores),
                     window_scores=scores if return_windows else [], processing_time_sec=elapsed,
-                    note="Overlapping 4-second windows with neutral linguistic features. "
+                    note=("M9 Guarded. Use prediction, including uncertain, instead of threshold alone. "
+                          if GUARDED else "Overlapping 4-second windows with neutral linguistic features. ") +
                          "The flagged fraction is not a clinical severity measure.")
     except HTTPException:
         raise
@@ -317,13 +334,16 @@ def predict(file: UploadFile = File(...), threshold: float = Query(0.5, ge=0, le
         busy.release()
 
 
-async def demo_predict(request: Request, response: Response, threshold: float = Query(0.5, ge=0, le=1)):
+async def demo_predict(request: Request, response: Response, threshold: float | None = Query(None, ge=0, le=1)):
     # The browser sends only mono 16 kHz signed PCM. No multipart parser,
     # filename, container metadata or server-side media decoder on this route.
     if request.headers.get("content-type") != "application/octet-stream":
         raise HTTPException(415, "Use the Vaani demo to prepare your audio.")
     if request.headers.get("x-vaani-consent") != "adult-sample":
         raise HTTPException(403, "Confirm permission to process this sample.")
+    if GUARDED and threshold is not None and threshold != HIGH:
+        raise HTTPException(422, "M9 uses fixed decision bands. Refresh Vaani and omit the threshold.")
+    threshold = HIGH if GUARDED else .5 if threshold is None else threshold
     started = time.monotonic()
     while recent and recent[0] <= started - 60:
         recent.popleft()

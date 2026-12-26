@@ -1,7 +1,7 @@
-# Optional experimental service. Uses the separate private INT8 archive only.
+# Optional free deployment. The existing Dockerfile name is retained for upgrades.
 services:
   - type: web
-    name: vaani-int8
+    name: vaani-guarded
     runtime: docker
     dockerfilePath: ./Dockerfile.int8
     dockerContext: .
@@ -12,15 +12,15 @@ services:
     envVars:
       - key: VAANI_PUBLIC_DEMO
         value: "1"
-      - key: VAANI_INT8
+      - key: VAANI_GUARDED
         value: "1"
       - key: VAANI_DEMO_SECONDS
         value: "8"
       - key: VAANI_MODEL_REPO
         sync: false
-      - key: VAANI_MODEL_REVISION
+      - key: VAANI_GUARDED_REVISION
         sync: false
       - key: VAANI_MODEL_TOKEN
         sync: false
-      - key: VAANI_INT8_SHA256
+      - key: VAANI_GUARDED_SHA256
         sync: false

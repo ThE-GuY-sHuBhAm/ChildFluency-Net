@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { overview, range, clipLabel, barHeight, listeningList } from "../frontend/overview.ts"
+import { overview, range, clipLabel, barHeight, listeningList, overlaps } from "../frontend/overview.ts"
 import { createReport } from "../frontend/report.ts"
 import { createRequire } from "node:module"
 const { PDFDocument } = createRequire(new URL("../frontend/package.json",import.meta.url))("pdf-lib")
@@ -18,10 +18,10 @@ test("every clip is distinct, including adjacent highlights, quiet gaps and the 
   assert.deepEqual(g.highlights.map(range),["0:00 - 0:04","0:04 - 0:08"])
   assert.deepEqual(g.clips.map(range),["0:00 - 0:04","0:04 - 0:08","0:08 - 0:12",
     "0:12 - 0:16","0:16 - 0:20","0:20 - 0:21.5"])
-  assert.deepEqual(g.clips.map(clipLabel),["Listen again","Listen again","Too quiet","Too quiet","No highlight","Too short"])
+  assert.deepEqual(g.clips.map(clipLabel),["Possible stuttering","Possible stuttering","Check audio","Check audio","No clear signs","Too short"])
   assert.deepEqual(g.clips.map(s=>s.score),[.8,.8,null,null,.2,null])
   assert.deepEqual(g.clips.map(barHeight),[80,80,10,10,20,10])
-  assert.deepEqual(g.counts,{review:2,clear:1,unscored:3})
+  assert.deepEqual(g.counts,{review:2,clear:1,uncertain:0,unscored:3})
   assert.match(g.headline,/2 of 3/)
   assert.deepEqual(g.sections.map(range),["0:00 - 0:08"])
   assert.match(g.summary,/0:00 to 0:08/)
@@ -66,7 +66,7 @@ test("the personal PDF opens and fits a full minute on one page",async()=>{
     const bytes=await createReport(model)
     const pdf=await PDFDocument.load(bytes)
     assert.equal(pdf.getTitle(),"Vaani | Your speech overview")
-    assert.equal(pdf.getCreator(),"Vaani Web v1.0")
+    assert.equal(pdf.getCreator(),"Vaani Web v1.1")
     if(duration<=60)assert.equal(pdf.getPageCount(),1)
     else assert.ok(pdf.getPageCount()>=2)
   }
@@ -96,7 +96,7 @@ test("58 seconds with nine marked clips gives three replay sections and an unche
   assert.match(g.summary,/0:00 to 0:12, 0:24 to 0:36 and 0:44 to 0:56/)
   assert.doesNotMatch(g.summary,/\?|listen|review/i)
   assert.equal(clipLabel(g.clips.at(-1)),"Too short")
-  assert.deepEqual(g.counts,{review:9,clear:5,unscored:1})
+  assert.deepEqual(g.counts,{review:9,clear:5,uncertain:0,unscored:1})
 })
 test("summary describes isolated and consecutive clips in order",()=>{
   const g=overview(sample(24,[0,4,8,12,16,20],[0,8,12,16]))
@@ -113,4 +113,23 @@ test("the highlight filter keeps original clip numbers, boundaries and report da
   assert.deepEqual(listeningList(guide.clips,false).map(r=>r.clip),guide.clips)
   assert.deepEqual(guide,original)
   assert.deepEqual(listeningList(overview(sample(8,[0,4])).clips,true),[])
+})
+
+test("guarded decisions drive both reports, without filling gaps or counting overlaps as events",async()=>{
+  const data=sample(18,[0,2,4,8,12],[0,2,8],.775)
+  data.guarded=true
+  data.window_scores[0].sld_prob=.57
+  data.window_scores[2].prediction="uncertain"
+  const report="Possible signs of stuttering appeared in 2 of 4 four-second clips. They fell from 0:00 to 0:04 and 0:08 to 0:12."
+  for(const g of [overview(data),overview(data,report)]){
+    assert.deepEqual(g.counts,{review:2,uncertain:1,clear:1,unscored:1})
+    assert.match(g.explanation,/1 of 4 checked clips was uncertain/)
+    assert.deepEqual(g.sections.map(range),["0:00 - 0:04","0:08 - 0:12"])
+    assert.equal((await PDFDocument.load(await createReport(g))).getPageCount(),1)
+  }
+  assert.deepEqual(overlaps(data),[{start:2,end:4}])
+  const all=sample(4,[0])
+  all.window_scores[0].prediction="uncertain"
+  assert.match(overview(all).headline,/unsure/)
+  assert.equal(overview(all,report).generated,false)
 })

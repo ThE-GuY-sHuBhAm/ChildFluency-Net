@@ -113,6 +113,13 @@ audio{margin:13px 0}
 .legend b{margin-left:5px}
 .legend i{width:12px;height:12px;border-radius:4px}
 .review{background:#ec9229}
+.uncertain,.timeline .unsure span{background:#8063c1}
+.clip-status.uncertain{color:#57428a;background:#f0ebfc}
+.research .review-tools{padding:16px;margin-top:18px;background:#f4f8fa;border-radius:14px}
+.review-tools label{display:inline-flex;align-items:center;gap:6px;margin:6px 15px 6px 0;font-size:14px}
+.review-tools input{accent-color:var(--green)}
+.review-tools p{font-size:14px;margin:8px 0}
+@media(max-width:390px){.listen .clip-status{white-space:normal;max-width:100px;text-align:center}}
 .clear{background:#229987}
 .unscored{background:repeating-linear-gradient(120deg,#bac7cf 0 3px,#dbe3e8 3px 6px)}
 .chart-title{min-height:24px}

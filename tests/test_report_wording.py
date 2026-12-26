@@ -69,6 +69,17 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(add([.4], "expired"))
         self.assertEqual([kit.within_quota() for _ in range(4)], [True, True, True, False])
 
+    async def test_guarded_report_uses_server_decisions_and_omits_type_cues(self):
+        windows = [SimpleNamespace(start_sec=i*2, sld_prob=.56, prediction=v, repetition_cue=True)
+                   for i, v in enumerate(["SLD", "SLD", "uncertain"])]
+        data = kit.consume(kit.extend(None, .775, 8, windows), 8)
+        self.assertEqual(data["clip_frequency"], "1 of 2")
+        self.assertEqual(data["uncertain_clips"], 1)
+        self.assertEqual(data["marked_ranges"], ["0:00 to 0:04"])
+        self.assertNotIn("repetition", json.dumps(data))
+        windows[0].prediction = "uncertain"
+        self.assertIsNone(kit.consume(kit.extend(None, .775, 8, windows), 8))
+
     async def test_untrusted_report(self):
         data = kit.consume(add([.1, .3, .9]), 8)
         for line in ["Review the clip at 0:00.", "Severe stuttering starts at 0:04.",

@@ -10,7 +10,7 @@ import mark from "./vaani.svg"
 import "./style.css"
 import { analyzeDemo, type Result, type Progress } from "./chunks"
 
-type Info = {device: string; epoch: number; public_demo: boolean; precision?:string; max_seconds:number; max_recording_seconds?:number; gemini_reports?:boolean}
+type Info = {device: string; epoch?: number; detector?:string; high?:number; public_demo: boolean; precision?:string; max_seconds:number; max_recording_seconds?:number; gemini_reports?:boolean}
 const formats = ".wav,.mp3,.flac,.m4a,.ogg,.webm,.aac,.mp4"
 
 async function demoAudio(file:File, limit:number, autoStopped:boolean) {
@@ -88,6 +88,7 @@ function App() {
   const [info,setInfo]=useState<Info|null>(null)
   const [consent,setConsent]=useState(false)
   const [gemini,setGemini]=useState(false)
+  const guarded=info?.detector==="M9 Guarded"
   const demo = info?.public_demo ?? !["127.0.0.1","localhost","[::1]"].includes(location.hostname)
   const secondsLimit = info?.max_recording_seconds ?? info?.max_seconds ?? (demo?60:300)
   const fileLimit = demo?16:50
@@ -185,7 +186,7 @@ function App() {
         let pcm:ArrayBuffer
         try{pcm=await demoAudio(file,secondsLimit,autoStopped.current)}
         catch(e){setError(e instanceof RangeError?e.message:"This browser could not decode the clip. Try WAV.");return}
-        setData(await analyzeDemo(pcm,info.max_seconds,threshold,task.signal,setProgress,gemini && info.gemini_reports===true))
+        setData(await analyzeDemo(pcm,info.max_seconds,info.high??threshold,task.signal,setProgress,gemini && info.gemini_reports===true,guarded))
       } else {
         const form=new FormData()
         form.append("file",file)
@@ -248,13 +249,13 @@ function App() {
           </div>}
           <div className="row limits"><span><Clock3/> 4 sec – {secondsLimit%60===0?secondsLimit/60+" min":secondsLimit+" sec"}</span><span>Up to {fileLimit} MiB</span></div>
           {demo && secondsLimit===60 && !busy && <p className="estimate">Longer recordings can take several minutes. Keep this tab open.</p>}
-          <details>
+          {!guarded && <details>
             <summary><SlidersHorizontal/> Advanced settings <b>{threshold!==.5?"Custom":""}</b><ChevronDown/></summary>
             <p>Detection threshold <strong>{threshold.toFixed(2)}</strong></p>
             <input aria-label="Detection threshold" type="range" min=".1" max=".9" step=".05" value={threshold} disabled={busy}
               onChange={e=>{setThreshold(+e.target.value);setData(null)}}/>
             <p>Lower values flag more windows. The research default is 0.50.</p>
-          </details>
+          </details>}
           {error && <div className="error" role="alert"><AlertCircle/>{error}</div>}
           {demo && file && <label className="consent">
             <input type="checkbox" disabled={busy} checked={consent} onChange={e=>setConsent(e.target.checked)}/>
@@ -286,28 +287,29 @@ function App() {
         workspace.current?.focus({preventScroll:true})
         workspace.current?.scrollIntoView({block:"start"})
       }}/>}
-      <footer><span><Monitor/> Vaani v1.0 · {demo?"Public research demo":"Local research tool"} {info?" · "+(info.device==="cuda"?"GPU":"CPU"):""}{info?.precision==="int8"?" · INT8":""}</span>
+      <footer><span><Monitor/> Vaani v1.1 · {demo?"Public research demo":"Local research tool"} {info?" · "+(info.device==="cuda"?"GPU":"CPU"):""}{guarded?" · M9 Guarded":info?.precision==="int8"?" · INT8":""}</span>
         <span>For research use only. Results cannot diagnose a speech disorder.</span></footer>
     </main>
     <dialog ref={dialog} aria-label={page}>
       <div className="row"><h2>{page}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><X/></button></div>
       {page==="About"?<>
         <p>Vaani is a stuttering detection research project. Its goal is to help clinicians locate possible stuttering in children’s speech. The public demo accepts non-sensitive adult samples only.</p>
-        <p>Version 1.0 highlights four-second clips for listening. It cannot count individual stutters or tell repetitions, prolongations and blocks apart.</p>
-        <p>Vaani uses a trained WavLM-Large model with fixed linguistic inputs. It does not transcribe speech or save recordings.</p>
+        <p>Version 1.1 highlights four-second clips for listening. It cannot count individual stutters or reliably tell repetitions, prolongations and blocks apart.</p>
+        <p>{guarded?"M9 Guarded combines two acoustic models and marks uncertain clips separately.":"This version uses a trained WavLM-Large model with fixed linguistic inputs."} Vaani does not transcribe speech or save recordings.</p>
         {demo && <p>With your separate permission, Gemini writes a new summary from this recording’s predictions. Google receives clip and overlapping window scores, timing, highlights and the threshold. Vaani sends no audio or filename to Google. Generated text can be wrong. Check the clips yourself.</p>}
         {!demo && <a className="text" href="/docs" target="_blank" rel="noreferrer">Local API documentation <ArrowUpRight/></a>}
       </>:page==="Research"?<>
+        {guarded?<p>On 23 Project Boli recordings, M9 highlighted 89 of 167 usable windows with a labeled pattern and 75 of 371 without one. It was uncertain about 357 of 538 usable windows, including 76 with a labeled pattern. Two more windows failed the audio check.</p>:<>
         <p>Training starts with SEP-28k speech clips. The second stage uses time-aligned annotations from 23 UCLASS recordings by 20 speakers, including adults.</p>
         <p>We tested 638 four-second windows from four held-out speakers at the default threshold. Most windows contained disfluencies.</p>
         {info?.precision==="int8"
           ? <p>The web model highlighted 514 of 567 positive windows. It also highlighted 41 of 71 negative windows. Listen to the recording to check each suggestion.</p>
-          : <p>The original full-precision model highlighted 539 of 567 positive windows and 42 of 71 negative windows with fixed linguistic inputs.</p>}
+          : <p>The original full-precision model highlighted 539 of 567 positive windows and 42 of 71 negative windows with fixed linguistic inputs.</p>}</>}
         <p>These figures measure four-second windows. They cannot tell us how accurately Vaani counts individual stutters. Results may differ for other speakers or recording conditions.</p>
       </>:<>
-        <p>Personal shows consecutive clips starting at 0, 4, 8 seconds and so on. Amber marks clips to revisit. Green means no highlight. Gray clips were too quiet or too short to score. All clips can be replayed.</p>
+        <p>Personal shows consecutive clips starting at 0, 4, 8 seconds and so on. Amber marks possible stuttering. Green means no clear signs. Purple indicates uncertainty. Gray clips could not be scored. All clips can be replayed.</p>
         <p>Research adds overlapping windows starting at 2, 6, 10 seconds and so on. Each score represents how strongly the model associates one four-second window with stuttering-like disfluency. It cannot identify the exact moment of an event.</p>
-        <p>The flagged share is the number of windows at or above your threshold divided by the number analyzed. Overlapping windows can flag the same event twice. Quiet windows and partial windows at the end are skipped.</p>
+        <p>The flagged share divides highlighted windows by all scored windows, including uncertain ones. Overlapping windows can flag the same event twice. Unusable audio and partial windows at the end are skipped.</p>
         <p>Use the timeline to listen to the original speech. These scores cannot determine clinical severity.</p>
       </>}
     </dialog>

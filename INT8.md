@@ -1,5 +1,7 @@
 # Vaani Web v1.0 · Private INT8 deployment
 
+> **Archived instructions.** Run these commands only in a checkout of the [v1.0 tag](https://github.com/ThE-GuY-sHuBhAm/ChildFluency-Net/tree/v1.0). The current [v1.1 setup](README.md#local-setup) uses M9 Guarded and different archive pins.
+
 The release tag is `v1.0`. Check that `GET /model/info` returns `app_version` equal to `1.0.0`, `precision` equal to `int8` and `epoch` equal to `24`. The application version and training epoch are separate identifiers. Keep the same verified archive when updating the web interface. The offline event detectors use a different input and output pipeline.
 
 ## Private inference archive

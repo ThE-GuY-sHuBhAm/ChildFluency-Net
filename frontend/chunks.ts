@@ -1,9 +1,10 @@
-type Score = { start_sec: number; end_sec: number; sld_prob: number; prediction: string }
+type Score = { start_sec: number; end_sec: number; sld_prob: number; prediction: string; repetition_cue?:boolean }
 export type Result = {
   duration_sec: number; processing_time_sec: number; n_windows_total: number
   n_windows_positive: number; positive_rate: number; threshold: number
   window_scores: Score[]; mean_window_score: number
   reportReference?:string|null
+  guarded?:boolean
 }
 export type Progress = { done:number; total:number; remaining:number; waiting:boolean }
 
@@ -62,7 +63,7 @@ async function sendChunk(body:ArrayBuffer, threshold:number, signal:AbortSignal,
 }
 
 export async function analyzeDemo(pcm:ArrayBuffer, requestLimit:number, threshold:number,
-  signal:AbortSignal, report:(p:Progress)=>void, gemini=false):Promise<Result> {
+  signal:AbortSignal, report:(p:Progress)=>void, gemini=false, guarded=false):Promise<Result> {
   const duration=pcm.byteLength/bytesPerSecond
   if(duration<width || duration>60 || requestLimit<width)
     throw new RangeError("Choose a recording between 4 and 60 seconds.")
@@ -87,10 +88,10 @@ export async function analyzeDemo(pcm:ArrayBuffer, requestLimit:number, threshol
       scores.push({...w,start_sec:offset+w.start_sec,end_sec:offset+w.end_sec})
     }
   }
-  if(!scores.length) throw new Error("No audible windows found. Try a clearer recording.")
+  if(!scores.length && !guarded) throw new Error("No audible windows found. Try a clearer recording.")
   const positive=scores.filter(w=>w.prediction==="SLD").length
   return {duration_sec:duration,processing_time_sec:Number(elapsed().toFixed(2)),threshold,
-    ...(gemini?{reportReference:reference||null}:{}),
-    n_windows_total:scores.length,n_windows_positive:positive,positive_rate:positive/scores.length,
-    window_scores:scores,mean_window_score:scores.reduce((sum,w)=>sum+w.sld_prob,0)/scores.length}
+    guarded,...(gemini && scores.length?{reportReference:reference||null}:{}),
+    n_windows_total:scores.length,n_windows_positive:positive,positive_rate:positive/(scores.length||1),
+    window_scores:scores,mean_window_score:scores.reduce((sum,w)=>sum+w.sld_prob,0)/(scores.length||1)}
 }

@@ -15,11 +15,12 @@ def check():
         assert json.load(r)["model_loaded"]
     with http.open(URL + "/model/info", timeout=10) as r:
         info = json.load(r)
-        assert info["public_demo"] and info["epoch"] == 24
+        assert info["public_demo"] and (info.get("detector") == "M9 Guarded" or info.get("epoch") == 24)
         print("Ready on", info["device"])
     with http.open(URL, timeout=10) as r:
         assert b"Vaani" in r.read()
-    tone = b"".join(struct.pack("<h", int(8000 * math.sin(i * math.tau * 330 / 16000)))
+    tone = b"".join(struct.pack("<h", int(8000 * math.sin(i * math.tau * 330 / 16000)
+                                         + 2000 * math.sin(i * math.tau * 610 / 16000)))
                     for i in range(16000))
     for seconds in dict.fromkeys([4, info["max_seconds"], min(8, info["max_seconds"])]):
         request = Request(URL + "/predict", data=tone * seconds, headers={
