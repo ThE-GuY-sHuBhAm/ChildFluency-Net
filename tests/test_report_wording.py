@@ -77,6 +77,10 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["uncertain_clips"], 1)
         self.assertEqual(data["marked_ranges"], ["0:00 to 0:04"])
         self.assertNotIn("repetition", json.dumps(data))
+        text = ("1 of 2 four-second clips contained possible signs of stuttering. "
+                "The marked clip runs from 0:00 to 0:04.")
+        self.assertEqual(kit.validate(text, data), text)
+        self.assertIsNone(kit.validate(text + " There were no uncertain clips.", data))
         windows[0].prediction = "uncertain"
         self.assertIsNone(kit.consume(kit.extend(None, .775, 8, windows), 8))
 

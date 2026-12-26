@@ -100,18 +100,18 @@ def within_quota():
 
 
 PROMPT = """Describe the results of this whole recording in plain English for a family.
-You have clip predictions only. Write a short factual paragraph, not a conversation.
+You have clip predictions only. Write exactly two factual sentences.
 Use statements only. No questions, suggestions, instructions or calls to listen.
 Explain how often possible signs of stuttering appeared using the exact digits
 in clip_frequency followed by 'four-second clips' (singular if only one checked).
 Put this fraction and 'possible signs of stuttering' in a short opening sentence
-(no more than 90 characters). End it with a period. Use at least one more sentence.
+(no more than 90 characters). End it with a period.
 This fraction counts marked clips, never individual stutters or time spent stuttering.
 Then describe where those clips fall in the recording in chronological order.
 Use the supplied statuses, never infer a highlight from the numeric scores.
-The checked total includes uncertain clips. They do not count as highlights.
-The app adds a separate sentence for uncertain clips. Do not interpret them
-or describe any unmarked audio as clear, smooth or free of stuttering.
+Discuss ONLY highlighted clips. Omit all discussion of uncertainty, even if
+the count is zero. The application handles that separately. Do not describe
+unmarked audio as clear, smooth or free of stuttering.
 Mention EVERY range in marked_ranges exactly once, verbatim, including both ends.
 Describe separated parts as separate. The ranges show the clips checked, not
 precise event boundaries. If none were marked, report that without asserting
@@ -120,6 +120,7 @@ Unchecked clips tell you nothing about speech. Do not speculate about a speaker,
 assume age, identify types of stuttering, claim to have heard audio, diagnose,
 rate severity or give advice. Avoid jargon and labels like data, clusters, scores,
 thresholds and windows. No percentages, other numbers, heading, or markdown.
+Stop after the second sentence. Never add a third sentence or a conclusion.
 Keep it under 340 characters. Return only the paragraph.
 """
 
